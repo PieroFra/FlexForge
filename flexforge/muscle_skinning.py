@@ -7,7 +7,15 @@ import bpy
 
 from .armatura import armature_of_mesh
 from .muscle import MUSCLE_PREFIX
-from .muscle_side import is_torso_bone, passes_side, side_direction, unit_vector
+from .muscle_anatomy import ANATOMY_DIRECTIONS, muscle_family_from_bone
+from .muscle_shape import shape_key_name_for_bone
+from .muscle_side import (
+    is_torso_bone,
+    passes_side,
+    passes_side_planes,
+    side_direction,
+    unit_vector,
+)
 from .muscle_capsule import (
     DEFAULT_BONE_RADIUS,
     DEFAULT_INTENSITY,
@@ -29,6 +37,7 @@ from .muscle_capsule import (
     segment_distance,
 )
 from .weights import (
+    EPS,
     MAX_INFLUENCES_DEFAULT,
     MAX_INFLUENCES_MIN,
     WeightsError,
@@ -116,9 +125,55 @@ def _mesh_diagonal(coordinates):
              - min(point[axis] for point in coordinates) for axis in range(3)]
     return sum(span * span for span in spans) ** 0.5
 
+def _attach_torso_side_planes(segments, torso_names, existing_weights,
+                              coordinates, bone_masks):
+    """Give the torso helper chains explicit half-space side planes.
+
+    Torso helpers are grouped by their shape-key name (a chain of spine
+    segments shares one group). A chain gets its lateral plane through the
+    chain head; when the anatomy direction of the family splits the chain's
+    masked vertices into a front and a back half-space, that plane is added
+    too, so opposite-side helpers never claim the same vertices.
+    """
+    groups = {}
+    for name in torso_names:
+        groups.setdefault(shape_key_name_for_bone(name), []).append(name)
+    for key_name in sorted(groups):
+        seg_names = sorted(groups[key_name])
+        chain_head = segments[seg_names[0]]["head_local"]
+        chain_tail = segments[seg_names[-1]]["tail_local"]
+        dx = chain_tail[0] - chain_head[0]
+        dz = chain_tail[2] - chain_head[2]
+        lateral = unit_vector((dx, 0.0, dz)) or side_direction(chain_head, chain_tail)
+        planes = [(chain_head, lateral)] if lateral is not None else []
+        family = muscle_family_from_bone(key_name)
+        if family in ANATOMY_DIRECTIONS:
+            anat = ANATOMY_DIRECTIONS[family]
+            chain_mask = set()
+            for sname in seg_names:
+                chain_mask.update(
+                    _mask_vertices(existing_weights, set(bone_masks.get(sname, ())))
+                )
+            check_coords = [coordinates[i] for i in chain_mask] if chain_mask \
+                else coordinates
+            has_front = any(
+                sum((p[k] - chain_head[k]) * anat[k] for k in range(3)) > 1e-4
+                for p in check_coords
+            )
+            has_back = any(
+                sum((p[k] - chain_head[k]) * anat[k] for k in range(3)) < -1e-4
+                for p in check_coords
+            )
+            if has_front and has_back:
+                planes.append((chain_head, anat))
+        for sname in seg_names:
+            segments[sname]["side_planes"] = planes
+
 def apply_muscle_skinning(obj, armature=None, radius=DEFAULT_RADIUS,
                           intensity=DEFAULT_INTENSITY,
-                          max_influences=MAX_INFLUENCES_DEFAULT):
+                          max_influences=MAX_INFLUENCES_DEFAULT,
+                          preserve_skeletal=True,
+                          include_bake_weights=False):
     """Create the missing `muscle_*` groups, skin the mesh and write weights.
 
     `radius` and `intensity` are the operator values: `radius` is expressed in
@@ -143,6 +198,7 @@ def apply_muscle_skinning(obj, armature=None, radius=DEFAULT_RADIUS,
     bones = list(armature.data.bones)
     segments = {}
     bone_masks = {}
+    torso_names = []
     for bone in bones:
         if bone.use_deform and bone.name.startswith(MUSCLE_PREFIX):
             head, tail = _bone_segment(bone)
@@ -159,6 +215,7 @@ def apply_muscle_skinning(obj, armature=None, radius=DEFAULT_RADIUS,
                        "radius": envelope}
             if is_torso_bone(_parent_owner(bone)):
                 segment["side_filter"] = True
+                torso_names.append(bone.name)
             segments[bone.name] = segment
             bone_masks[bone.name] = _owner_bones(bone, bones)
     if not segments:
@@ -171,12 +228,26 @@ def apply_muscle_skinning(obj, armature=None, radius=DEFAULT_RADIUS,
         obj.vertex_groups.new(name=name)
 
     coordinates = [tuple(vertex.co) for vertex in obj.data.vertices]
+    diagonal = _mesh_diagonal(coordinates)
+    existing = read_weights(obj)
+    _attach_torso_side_planes(segments, torso_names, existing, coordinates,
+                              bone_masks)
     report = compute_muscle_weights(
-        read_weights(obj), coordinates, segments, radius, intensity,
+        existing, coordinates, segments, radius, intensity,
         max_influences, bone_masks, FOOT_EXCLUDE_TOKENS,
-        _mesh_diagonal(coordinates), unit_scale,
+        diagonal, unit_scale, preserve_skeletal=preserve_skeletal,
     )
     write_weights(obj, report["weights"])
+    if include_bake_weights:
+        if not preserve_skeletal:
+            report["bake_weights"] = report["weights"]
+        else:
+            bake_report = compute_muscle_weights(
+                existing, coordinates, segments, radius, intensity,
+                max_influences, bone_masks, FOOT_EXCLUDE_TOKENS,
+                diagonal, unit_scale, preserve_skeletal=False,
+            )
+            report["bake_weights"] = bake_report["weights"]
     return report
 
 def skinning_message(report):

@@ -94,7 +94,7 @@ Generato da `ast_index.py`: file derivato, non modificare a mano.
 
 Generato da `ast_index.py`: file derivato, non modificare a mano.
 
-- righe totali: 266
+- righe totali: 267
 - simboli: 9
 - classi: 1
 
@@ -127,8 +127,8 @@ Generato da `ast_index.py`: file derivato, non modificare a mano.
 
 Generato da `ast_index.py`: file derivato, non modificare a mano.
 
-- righe totali: 237
-- simboli: 9
+- righe totali: 251
+- simboli: 10
 - classi: 3
 
 ## Classi
@@ -137,20 +137,20 @@ Generato da `ast_index.py`: file derivato, non modificare a mano.
 |---|---|---|
 | `MuscleError` | 22-23 | 0 |
 | `MuscleSpec` | 27-34 | 0 |
-| `FLEXFORGE_OT_create_biceps` | 160-236 | 1 |
+| `FLEXFORGE_OT_create_biceps` | 174-250 | 1 |
 
 ## Metodi
 
-### `FLEXFORGE_OT_create_biceps` (160-236)
+### `FLEXFORGE_OT_create_biceps` (174-250)
 
-- `execute`: 186-236
+- `execute`: 200-250
 
 
 # INDEX AST — muscle_anatomy.py
 
 Generato da `ast_index.py`: file derivato, non modificare a mano.
 
-- righe totali: 94
+- righe totali: 99
 - simboli: 4
 - classi: 0
 
@@ -166,7 +166,7 @@ Generato da `ast_index.py`: file derivato, non modificare a mano.
 
 Generato da `ast_index.py`: file derivato, non modificare a mano.
 
-- righe totali: 249
+- righe totali: 251
 - simboli: 8
 - classi: 1
 
@@ -174,13 +174,13 @@ Generato da `ast_index.py`: file derivato, non modificare a mano.
 
 | Classe | Righe | Metodi |
 |---|---|---|
-| `FLEXFORGE_OT_bake_shape_keys` | 199-248 | 1 |
+| `FLEXFORGE_OT_bake_shape_keys` | 201-250 | 1 |
 
 ## Metodi
 
-### `FLEXFORGE_OT_bake_shape_keys` (199-248)
+### `FLEXFORGE_OT_bake_shape_keys` (201-250)
 
-- `execute`: 216-248
+- `execute`: 218-250
 
 
 # INDEX AST — muscle_bounce.py
@@ -208,8 +208,8 @@ Generato da `ast_index.py`: file derivato, non modificare a mano.
 
 Generato da `ast_index.py`: file derivato, non modificare a mano.
 
-- righe totali: 312
-- simboli: 14
+- righe totali: 331
+- simboli: 15
 - classi: 1
 
 ## Classi
@@ -247,8 +247,8 @@ Generato da `ast_index.py`: file derivato, non modificare a mano.
 
 Generato da `ast_index.py`: file derivato, non modificare a mano.
 
-- righe totali: 150
-- simboli: 4
+- righe totali: 209
+- simboli: 6
 - classi: 0
 
 ## Classi
@@ -322,8 +322,8 @@ Generato da `ast_index.py`: file derivato, non modificare a mano.
 
 Generato da `ast_index.py`: file derivato, non modificare a mano.
 
-- righe totali: 34
-- simboli: 4
+- righe totali: 40
+- simboli: 5
 - classi: 0
 
 ## Classi
@@ -338,21 +338,21 @@ Generato da `ast_index.py`: file derivato, non modificare a mano.
 
 Generato da `ast_index.py`: file derivato, non modificare a mano.
 
-- righe totali: 240
-- simboli: 12
+- righe totali: 311
+- simboli: 13
 - classi: 1
 
 ## Classi
 
 | Classe | Righe | Metodi |
 |---|---|---|
-| `FLEXFORGE_OT_bind_muscles` | 189-239 | 1 |
+| `FLEXFORGE_OT_bind_muscles` | 260-310 | 1 |
 
 ## Metodi
 
-### `FLEXFORGE_OT_bind_muscles` (189-239)
+### `FLEXFORGE_OT_bind_muscles` (260-310)
 
-- `execute`: 208-239
+- `execute`: 279-310
 
 
 # INDEX AST — rig_detect.py

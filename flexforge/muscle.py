@@ -46,6 +46,12 @@ def _interpolate(point_a, point_b, factor):
     )
 
 
+def _is_deltoid_spec(spec):
+    """Return True when the spec describes a deltoid muscle."""
+    name = str(getattr(spec, "name", "") or "").lower()
+    return name == "deltoid" or name.startswith("deltoid_")
+
+
 def compute_segments(point_a, point_b, segments):
     """Return `segments` contiguous (head, tail) pairs between the two points."""
     if segments < SEGMENTS_MIN:
@@ -102,9 +108,17 @@ def create_muscle_chain(armature, spec=None):
                 "Bone '%s' already present in the armature." % name
             )
 
-    segments = compute_segments(
-        origin_bone.head, insertion_bone.head, spec.segments
-    )
+    if _is_deltoid_spec(spec):
+        end_point = _interpolate(
+            insertion_bone.head, insertion_bone.tail, 0.40
+        )
+        segments = compute_segments(
+            insertion_bone.head, end_point, spec.segments
+        )
+    else:
+        segments = compute_segments(
+            origin_bone.head, insertion_bone.head, spec.segments
+        )
     previous = origin_bone
     for name, (head, tail) in zip(names, segments):
         bone = bones.new(name)
@@ -149,7 +163,7 @@ def setup_muscle_constraints(armature, names, spec=None):
             constraint.name = CONSTRAINT_NAME
         constraint.target = armature
         constraint.subtarget = spec.insertion_bone
-        constraint.head_tail = 0.0
+        constraint.head_tail = 0.40 if _is_deltoid_spec(spec) else 0.0
         constraint.volume = "VOLUME_XZX"
         constraint.bulge = spec.bulge
         handled += 1

@@ -958,6 +958,113 @@ def test_compute_muscle_weights_large_radius_beats_bone_envelope():
     assert bare["weights"][0] == {}, bare["weights"]
 
 
+def test_default_radius_not_clamped_by_editbone_default():
+    """Regression: the importer's 0.1 EditBone envelope must not cap the Bind radius.
+
+    A chest helper reported the default 0.1 envelope: `min(radius, capsule)`
+    kept the capsule at 0.1 and the vertex 0.12 from the axis stayed unbound,
+    although the Bind radius at its default (0.15) reaches it. When the user
+    radius is at or above the default and the reported envelope is at the
+    EditBone default (0.1), the Bind radius wins.
+    """
+    segments = {
+        "muscle_pec_01": {
+            "head_local": (0.0, 0.0, 0.0),
+            "tail_local": (1.0, 0.0, 0.0),
+            "radius": 0.1,
+        }
+    }
+    report = muscle_skinning.compute_muscle_weights(
+        {}, [(0.5, -0.12, 0.0)], segments
+    )
+    assert report["vertices_bound"] == 1, report
+    assert "muscle_pec_01" in report["weights"][0], report["weights"]
+
+
+def test_preserve_skeletal_false_unstarved_bake_weights():
+    """Regression: `preserve_skeletal=False` (bake weights) must not starve.
+
+    A vertex already weighted on four skeletal bones has no spare budget slot,
+    so with `preserve_skeletal=True` (the bind default) the helper is dropped
+    and the four bones stay whole. The bake path runs the same capsules with
+    `preserve_skeletal=False`: there the influence limit is raised past the
+    budget, so the helper weight lands on top of the full skeleton instead of
+    evicting the weakest bone.
+    """
+    existing = {0: {"b0": 0.4, "b1": 0.3, "b2": 0.2, "b3": 0.1}}
+    segments = {
+        "muscle_pectoral_01": {
+            "head_local": (0.0, 0.0, 0.0),
+            "tail_local": (1.0, 0.0, 0.0),
+            "radius": 0.15,
+        }
+    }
+    kept = muscle_skinning.compute_muscle_weights(
+        existing, [(0.5, 0.0, 0.0)], segments,
+        max_influences=4, preserve_skeletal=True,
+    )
+    assert "muscle_pectoral_01" not in kept["weights"][0], kept["weights"]
+    assert len(kept["weights"][0]) == 4, kept["weights"]
+    unstarved = muscle_skinning.compute_muscle_weights(
+        existing, [(0.5, 0.0, 0.0)], segments,
+        max_influences=4, preserve_skeletal=False,
+    )
+    assert "muscle_pectoral_01" in unstarved["weights"][0], unstarved["weights"]
+    for bone in ("b0", "b1", "b2", "b3"):
+        assert bone in unstarved["weights"][0], unstarved["weights"]
+
+
+def test_torso_side_planes_prevent_front_back_bleed():
+    """Regression: a pectoral chain on the chest must not bleed back or across.
+
+    A real SpaceDwarf chest: three pectoral helpers fan from the spine to the
+    arm on the .L side. The lateral plane through the chain head drops the .R
+    front vertex and the anatomy plane (pectoral bulges -Y) drops the back
+    vertex, so only the front .L chest vertex takes the helper weight.
+    """
+    spine = _FakeBone("spine.002", (0.0, -0.035, 1.224), (0.0, -0.035, 1.35))
+    arm = _FakeBone("upper_arm.L", (0.158, 0.005, 1.335), (0.294, 0.0, 1.091))
+    chest_start = (0.0, -0.035, 1.224)
+    chest_end = (0.158, 0.005, 1.335)
+
+    def _lerp(start, end, t):
+        return tuple(start[axis] + (end[axis] - start[axis]) * t
+                     for axis in range(3))
+
+    helpers = [
+        _FakeBone(
+            "muscle_pectoral_%02d" % (index + 1),
+            _lerp(chest_start, chest_end, index / 3.0),
+            _lerp(chest_start, chest_end, (index + 1) / 3.0),
+            parent=spine, head_radius=0.1, tail_radius=0.1,
+        )
+        for index in range(3)
+    ]
+    armature = _FakeArmature([spine, arm] + helpers)
+    obj = _FakeObject(
+        [
+            (0.06, -0.11, 1.26),  # front .L chest: inside the pectoral capsules
+            (0.06, 0.08, 1.26),   # back .L: behind the anatomy plane
+            (-0.06, -0.11, 1.26),  # front .R: across the lateral plane
+        ],
+        groups=("spine.002",),
+        modifiers=[_armature_modifier(armature)],
+    )
+    for index in range(3):
+        obj.set_weights(index, {"spine.002": 1.0})
+    muscle_skinning.apply_muscle_skinning(obj)
+    front_left = obj.weights_by_name(0)
+    assert any(
+        name.startswith("muscle_pectoral_") for name in front_left
+    ), front_left
+    for vertex in (1, 2):
+        written = obj.weights_by_name(vertex)
+        assert not any(
+            name.startswith("muscle_pectoral_") for name in written
+        ), written
+        assert abs(written["spine.002"] - 1.0) < 1e-6, written
+
+
 def _main():
     tests = [
         test_segment_distance_midpoint_and_endpoints,
@@ -985,6 +1092,9 @@ def _main():
         test_capsule_radius_keeps_span_cap_on_human_scale,
         test_capsule_radius_honors_explicit_large_radius,
         test_compute_muscle_weights_large_radius_beats_bone_envelope,
+        test_default_radius_not_clamped_by_editbone_default,
+        test_preserve_skeletal_false_unstarved_bake_weights,
+        test_torso_side_planes_prevent_front_back_bleed,
         test_apply_muscle_skinning_excludes_foot,
         test_side_filter_drops_the_opposite_side,
         test_apply_muscle_skinning_torso_side_filter,

@@ -227,12 +227,13 @@ def run_full_body_pipeline(
         deform_count = sum(1 for b in arm_bones if getattr(b, "use_deform", False))
         for mesh in meshes:
             mesh_name = getattr(mesh, "name", "mesh")
-            skin_report = apply_muscle_skinning(mesh, armature=armature, radius=bind_radius, max_influences=max_influences)
+            skin_report = apply_muscle_skinning(mesh, armature=armature, radius=bind_radius, max_influences=max_influences, include_bake_weights=True)
             bake_report = apply_muscle_bake(
                 mesh, armature=armature, displacement=displacement,
                 strip_muscle_weights=True, max_influences=max_influences,
                 drive_by_pose=drive_by_pose, anatomical_taper=anatomical_taper,
                 directional_bias=directional_bias, smooth_iterations=smooth_iterations,
+                bake_weights=skin_report.get("bake_weights"),
             )
             total_keys += bake_report.get("shape_keys", 0)
             total_drivers += bake_report.get("drivers_added", 0)

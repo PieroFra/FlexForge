@@ -1637,6 +1637,244 @@ def test_pose_driver_antagonist_exclusivity_real_blender():
         bpy.data.armatures.remove(armature_data)
 
 
+def test_deltoid_shoulder_cap_placement():
+    """The deltoid chain caps on the upper arm and its stretch starts at 40%."""
+    from flexforge.muscle_presets import create_preset_muscles, setup_preset_constraints
+
+    armature_data = bpy.data.armatures.new("flexforge_deltoid_arm")
+    armature = bpy.data.objects.new("flexforge_deltoid_arm", armature_data)
+    bpy.context.scene.collection.objects.link(armature)
+    bpy.context.view_layer.objects.active = armature
+    armature.select_set(True)
+    bpy.ops.object.mode_set(mode="EDIT")
+    shoulder_bone = armature_data.edit_bones.new("shoulder.L")
+    shoulder_bone.head = (0.025, 0.005, 1.360)
+    shoulder_bone.tail = (0.158, 0.005, 1.335)
+    upper_arm_bone = armature_data.edit_bones.new("upper_arm.L")
+    upper_arm_bone.head = (0.158, 0.005, 1.335)
+    upper_arm_bone.tail = (0.294, 0.000, 1.091)
+    upper_arm_bone.parent = shoulder_bone
+    created = create_preset_muscles(armature, "deltoid", mirror_lr=False)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    setup_preset_constraints(armature, created)
+    try:
+        insertion = armature.data.bones["upper_arm.L"]
+        expected_tail = tuple(
+            insertion.head_local[i]
+            + 0.40 * (insertion.tail_local[i] - insertion.head_local[i])
+            for i in range(3)
+        )
+        head_local = armature.data.bones["muscle_deltoid_01"].head_local
+        for axis in range(3):
+            assert abs(head_local[axis] - (0.158, 0.005, 1.335)[axis]) < 1e-4, head_local
+        tail_local = armature.data.bones["muscle_deltoid_02"].tail_local
+        for axis in range(3):
+            assert abs(tail_local[axis] - expected_tail[axis]) < 1e-4, tail_local
+        head_tail = armature.pose.bones["muscle_deltoid_01"].constraints[0].head_tail
+        assert abs(head_tail - 0.40) < 1e-4, head_tail
+    finally:
+        bpy.data.objects.remove(armature, do_unlink=True)
+        bpy.data.armatures.remove(armature_data)
+
+
+def test_contraction_axis_humanrig_knee_ankle_shoulder():
+    """Real HumanRig bones resolve the expected rotation axis and sign per joint."""
+    armature_data = bpy.data.armatures.new("flexforge_axis_arm")
+    armature = bpy.data.objects.new("flexforge_axis_arm", armature_data)
+    bpy.context.scene.collection.objects.link(armature)
+    bpy.context.view_layer.objects.active = armature
+    armature.select_set(True)
+    bpy.ops.object.mode_set(mode="EDIT")
+    up = (0.0, -1.0, 0.0)
+    bone_specs = [
+        ("shoulder.L", (0.025, 0.005, 1.360), (0.158, 0.005, 1.335), up),
+        ("upper_arm.L", (0.158, 0.005, 1.335), (0.294, 0.000, 1.091), up),
+        ("upper_arm.R", (-0.158, 0.005, 1.335), (-0.294, 0.000, 1.091), up),
+        ("shin.L", (0.139, 0.017, 0.448), (0.172, 0.059, 0.064), up),
+        ("foot.L", (0.172, 0.059, 0.064), (0.227, -0.053, 0.015), (0.0, 0.0, 1.0)),
+        ("foot.R", (-0.172, 0.059, 0.064), (-0.227, -0.053, 0.015), (0.0, 0.0, 1.0)),
+    ]
+    for name, head, tail, roll_up in bone_specs:
+        bone = armature_data.edit_bones.new(name)
+        bone.head = head
+        bone.tail = tail
+        bone.align_roll(roll_up)
+    armature_data.edit_bones["upper_arm.L"].parent = armature_data.edit_bones["shoulder.L"]
+    bpy.ops.object.mode_set(mode="OBJECT")
+    from flexforge.muscle_drivers import contraction_axis_for_muscle
+
+    expected = [
+        ("flexforge_quadriceps", "shin.L", "ROT_X", -1.0),
+        ("flexforge_hamstring", "shin.L", "ROT_X", 1.0),
+        ("flexforge_calf", "foot.L", "ROT_X", -1.0),
+        ("flexforge_calf_r", "foot.R", "ROT_X", -1.0),
+        ("flexforge_deltoid", "upper_arm.L", "ROT_Z", 1.0),
+        ("flexforge_deltoid_r", "upper_arm.R", "ROT_Z", -1.0),
+    ]
+    try:
+        for key_name, bone_name, axis, sign in expected:
+            got = contraction_axis_for_muscle(
+                key_name, armature.data.bones[bone_name]
+            )
+            assert got == (axis, sign), (key_name, got)
+    finally:
+        bpy.data.objects.remove(armature, do_unlink=True)
+        bpy.data.armatures.remove(armature_data)
+
+
+def test_pose_drivers_squat_and_athletic_activation_real_blender():
+    """Squat and athletic poses of a real HumanRig rig fire the directional drivers."""
+    armature_data = bpy.data.armatures.new("flexforge_poses_arm")
+    armature = bpy.data.objects.new("flexforge_poses_arm", armature_data)
+    bpy.context.scene.collection.objects.link(armature)
+    bpy.context.view_layer.objects.active = armature
+    armature.select_set(True)
+    bpy.ops.object.mode_set(mode="EDIT")
+    up = (0.0, -1.0, 0.0)
+    bone_specs = [
+        ("spine", (0.0, 0.011, 0.987), (0.0, 0.011, 1.170), up, None),
+        ("spine.002", (0.0, 0.011, 1.170), (0.0, 0.005, 1.360), up, "spine"),
+        ("shoulder.L", (0.025, 0.005, 1.360), (0.158, 0.005, 1.335), up, "spine.002"),
+        ("shoulder.R", (-0.025, 0.005, 1.360), (-0.158, 0.005, 1.335), up, "spine.002"),
+        ("upper_arm.L", (0.158, 0.005, 1.335), (0.294, 0.000, 1.091), up, "shoulder.L"),
+        ("upper_arm.R", (-0.158, 0.005, 1.335), (-0.294, 0.000, 1.091), up, "shoulder.R"),
+        ("thigh.L", (0.093, 0.011, 0.525), (0.139, 0.017, 0.448), up, "spine"),
+        ("shin.L", (0.139, 0.017, 0.448), (0.172, 0.059, 0.064), up, "thigh.L"),
+        ("foot.L", (0.172, 0.059, 0.064), (0.227, -0.053, 0.015), (0.0, 0.0, 1.0), "shin.L"),
+    ]
+    helper_specs = [
+        ("muscle_quadriceps_01", "thigh.L", "shin.L"),
+        ("muscle_calf_01", "shin.L", "foot.L"),
+        ("muscle_gluteus_01", "spine", "thigh.L"),
+        ("muscle_deltoid_01", "shoulder.L", "upper_arm.L"),
+        ("muscle_deltoid_r_01", "shoulder.R", "upper_arm.R"),
+        ("muscle_pectoral_01", "spine.002", "upper_arm.L"),
+    ]
+    heads_tails = {}
+    for name, head, tail, roll_up, parent in bone_specs:
+        bone = armature_data.edit_bones.new(name)
+        bone.head = head
+        bone.tail = tail
+        bone.align_roll(roll_up)
+        if parent:
+            bone.parent = armature_data.edit_bones[parent]
+        heads_tails[name] = (tuple(head), tuple(tail))
+    for name, parent_name, insertion_name in helper_specs:
+        bone = armature_data.edit_bones.new(name)
+        bone.head = heads_tails[parent_name][0]
+        bone.tail = heads_tails[insertion_name][0]
+        bone.head_radius = 0.2
+        bone.tail_radius = 0.2
+        bone.parent = armature_data.edit_bones[parent_name]
+    bpy.ops.object.mode_set(mode="OBJECT")
+    for name, _parent_name, insertion_name in helper_specs:
+        constraint = armature.pose.bones[name].constraints.new(type="STRETCH_TO")
+        constraint.subtarget = insertion_name
+
+    mesh = bpy.data.meshes.new("flexforge_poses_mesh")
+    mesh.from_pydata([
+        (0.116, 0.014, 0.486),
+        (0.155, 0.038, 0.256),
+        (0.047, 0.011, 0.756),
+        (0.092, 0.005, 1.348),
+        (-0.092, 0.005, 1.348),
+        (0.079, 0.008, 1.253),
+    ], [], [])
+    obj = bpy.data.objects.new("flexforge_poses_mesh", mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    groups = [
+        ("muscle_quadriceps_01", [0]),
+        ("muscle_calf_01", [1]),
+        ("muscle_gluteus_01", [2]),
+        ("muscle_deltoid_01", [3]),
+        ("muscle_deltoid_r_01", [4]),
+        ("muscle_pectoral_01", [5]),
+    ]
+    for group_name, indices in groups:
+        obj.vertex_groups.new(name=group_name).add(indices, 0.5, "REPLACE")
+    obj.vertex_groups.new(name="spine").add([0, 1, 2, 3, 4, 5], 0.5, "REPLACE")
+    modifier = obj.modifiers.new(name="Armature", type="ARMATURE")
+    modifier.object = armature
+
+    def evaluate_keys():
+        owner = obj.data.shape_keys
+        if getattr(owner, "update_tag", None) is not None:
+            owner.update_tag()
+        obj.update_tag()
+        bpy.context.view_layer.update()
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        return obj.evaluated_get(depsgraph).data.shape_keys.key_blocks
+
+    try:
+        report = muscle_bake.apply_muscle_bake(
+            obj, armature, strip_muscle_weights=False, drive_by_pose=True
+        )
+        assert report["drivers_added"] == 6, report
+
+        for bone_name in ("shin.L", "foot.L", "thigh.L", "upper_arm.L", "upper_arm.R"):
+            armature.pose.bones[bone_name].rotation_mode = "XYZ"
+
+        # Squat: knee flexion drives the quadriceps.
+        armature.pose.bones["shin.L"].rotation_euler = (
+            math.radians(-86.0), 0.0, 0.0)
+        blocks = evaluate_keys()
+        assert blocks["flexforge_quadriceps"].value > 0.3, \
+            blocks["flexforge_quadriceps"].value
+
+        # Ankle: plantar and dorsiflexion both fire the calf (short absolute range).
+        for angle in (28.0, -26.0):
+            armature.pose.bones["foot.L"].rotation_euler = (
+                math.radians(angle), 0.0, 0.0)
+            blocks = evaluate_keys()
+            assert blocks["flexforge_calf"].value > 0.3, \
+                (angle, blocks["flexforge_calf"].value)
+
+        # Hip: deep flexion and late extension fire the gluteus, the mid range rests.
+        for angle, expected_zero in ((-18.0, False), (24.0, True), (58.0, False)):
+            armature.pose.bones["thigh.L"].rotation_euler = (
+                math.radians(angle), 0.0, 0.0)
+            blocks = evaluate_keys()
+            gluteus_value = blocks["flexforge_gluteus"].value
+            if expected_zero:
+                assert gluteus_value == 0.0, (angle, gluteus_value)
+            else:
+                assert gluteus_value > 0.3, (angle, gluteus_value)
+
+        # Athletic raise: both deltoid keys activate on their mirrored bones.
+        armature.pose.bones["upper_arm.L"].rotation_euler = (
+            math.radians(10.0), math.radians(-75.0), math.radians(64.0))
+        armature.pose.bones["upper_arm.R"].rotation_euler = (
+            math.radians(10.0), math.radians(75.0), math.radians(-64.0))
+        blocks = evaluate_keys()
+        assert blocks["flexforge_deltoid"].value > 0.5, \
+            blocks["flexforge_deltoid"].value
+        assert blocks["flexforge_deltoid_r"].value > 0.5, \
+            blocks["flexforge_deltoid_r"].value
+
+        # Adduction: the pectoral fires as the arm comes down.
+        armature.pose.bones["upper_arm.L"].rotation_euler = (
+            0.0, 0.0, math.radians(-35.0))
+        blocks = evaluate_keys()
+        assert blocks["flexforge_pectoral"].value > 0.3, \
+            blocks["flexforge_pectoral"].value
+
+        # The user-editable scale multiplies the driver output proportionally.
+        armature.pose.bones["shin.L"].rotation_euler = (
+            math.radians(-86.0), 0.0, 0.0)
+        blocks = evaluate_keys()
+        full_value = blocks["flexforge_quadriceps"].value
+        assert full_value > 0.3, full_value
+        obj["flexforge_quadriceps_scale"] = 0.5
+        blocks = evaluate_keys()
+        scaled_value = blocks["flexforge_quadriceps"].value
+        assert abs(scaled_value - full_value * 0.5) < 1e-3, (full_value, scaled_value)
+    finally:
+        bpy.data.objects.remove(obj, do_unlink=True)
+        bpy.data.objects.remove(armature, do_unlink=True)
+        bpy.data.meshes.remove(mesh)
+        bpy.data.armatures.remove(armature_data)
+
+
 def _main():
     tests = [
         test_shape_key_name_for_bone,
@@ -1678,6 +1916,9 @@ def _main():
         test_collapse_weights_preserves_skeletal_without_ancestor_leak,
         test_contraction_axis_opposite_signs_for_antagonists,
         test_pose_driver_antagonist_exclusivity_real_blender,
+        test_deltoid_shoulder_cap_placement,
+        test_contraction_axis_humanrig_knee_ankle_shoulder,
+        test_pose_drivers_squat_and_athletic_activation_real_blender,
     ]
 
     passed = 0

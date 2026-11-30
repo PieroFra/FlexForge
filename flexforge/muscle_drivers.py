@@ -4,7 +4,7 @@
 # APIs used are present on Blender 4.2 and 5.3.
 
 from .muscle import MUSCLE_PREFIX
-from .muscle_anatomy import ANATOMY_DIRECTIONS, _normalize, muscle_family_from_bone
+from .muscle_anatomy import _normalize
 from .muscle_shape import SHAPE_KEY_PREFIX, BakeError, shape_key_name_for_bone
 
 STRETCH_TO_CONSTRAINT = "STRETCH_TO"
@@ -13,16 +13,40 @@ DEFAULT_BULGE_SCALE = 1.0
 MAX_BULGE_SCALE = 3.0
 _ROT_AXES = ("ROT_X", "ROT_Y", "ROT_Z")
 
+_DRIVER_FAMILIES = (
+    "biceps", "triceps", "deltoid", "pectoral", "latissimus",
+    "quadriceps", "hamstring", "calf", "gluteus",
+)
+_DRIVER_TARGETS = {
+    "biceps": (0.0, -1.0, 0.0),
+    "triceps": (0.0, 1.0, 0.0),
+    "deltoid": (0.0, 0.0, 1.0),
+    "pectoral": (0.0, -1.0, 0.0),
+    "latissimus": (0.0, 1.0, 0.0),
+    "quadriceps": (0.0, 1.0, 0.0),
+    "hamstring": (0.0, -1.0, 0.0),
+    "calf": (0.0, 0.0, -1.0),
+    "gluteus": (0.0, 1.0, 0.0),
+}
+_SHORT_RANGE_RAD = 0.785398
+
+
+def _driver_family_from_key(key_name):
+    """Return the muscle family token embedded in a shape key name, or None."""
+    for token in str(key_name or "").lower().replace(".", "_").split("_"):
+        if token in _DRIVER_FAMILIES:
+            return token
+    return None
+
 
 def scale_prop_name(key_name):
     """Custom property on the mesh object holding the bulge scale of a key."""
     return "%s_scale" % key_name
 
 
-def contraction_axis_for_muscle(key_name, insertion_bone):
-    """Return the insertion rotation axis and sign for directional contraction."""
-    family = muscle_family_from_bone(str(key_name or "").replace(".", "_"))
-    if family not in ANATOMY_DIRECTIONS or insertion_bone is None:
+def _hinge_axis_for_target(insertion_bone, target):
+    """Return the insertion rotation axis and sign moving the bone toward `target`."""
+    if insertion_bone is None:
         return None
     head = getattr(insertion_bone, "head_local", None)
     tail = getattr(insertion_bone, "tail_local", None)
@@ -33,11 +57,10 @@ def contraction_axis_for_muscle(key_name, insertion_bone):
     ))
     if bone_dir is None:
         return None
-    anatomy = ANATOMY_DIRECTIONS[family]
     hinge = _normalize((
-        bone_dir[1] * anatomy[2] - bone_dir[2] * anatomy[1],
-        bone_dir[2] * anatomy[0] - bone_dir[0] * anatomy[2],
-        bone_dir[0] * anatomy[1] - bone_dir[1] * anatomy[0],
+        bone_dir[1] * target[2] - bone_dir[2] * target[1],
+        bone_dir[2] * target[0] - bone_dir[0] * target[2],
+        bone_dir[0] * target[1] - bone_dir[1] * target[0],
     ))
     if hinge is None:
         return None
@@ -61,6 +84,13 @@ def contraction_axis_for_muscle(key_name, insertion_bone):
     if abs(best_dot) <= 1e-5:
         return None
     return _ROT_AXES[best_index], (1.0 if best_dot > 0.0 else -1.0)
+
+def contraction_axis_for_muscle(key_name, insertion_bone):
+    """Return the insertion rotation axis and sign for directional contraction."""
+    family = _driver_family_from_key(key_name)
+    if family not in _DRIVER_TARGETS:
+        return None
+    return _hinge_axis_for_target(insertion_bone, _DRIVER_TARGETS[family])
 
 def _driver_bone_pair(armature, bones, key_name):
     """(origin, insertion) bone names driving a shape key, or (None, None)."""
@@ -121,13 +151,42 @@ def attach_pose_drivers(obj, armature, max_angle_rad=DEFAULT_MAX_ANGLE_RAD):
         variable.name = "ang"
         if contraction_axis is not None:
             rot_axis, sign = contraction_axis
+            family = _driver_family_from_key(key_name)
             variable.type = "TRANSFORMS"
             variable.targets[0].id = armature
             variable.targets[0].bone_target = insertion
             variable.targets[0].transform_type = rot_axis
             variable.targets[0].transform_space = "LOCAL_SPACE"
-            expr = "min(1.0, max(0.0, %sang / %.6f)) * scale" % (
-                "" if sign > 0 else "-", max_angle_rad)
+            s_pos = "" if sign > 0 else "-"
+            s_neg = "-" if sign > 0 else ""
+            if family == "calf":
+                cap = min(max_angle_rad, _SHORT_RANGE_RAD)
+                expr = "min(1.0, max(0.0, abs(ang) / %.6f)) * scale" % cap
+            elif family == "gluteus":
+                cap = min(max_angle_rad, _SHORT_RANGE_RAD)
+                expr = ("min(1.0, max(0.0, max(%sang, max(0.0, %sang - 0.55))"
+                        " / %.6f)) * scale" % (s_pos, s_neg, cap))
+            elif family in ("pectoral", "latissimus"):
+                abd_axis = _hinge_axis_for_target(ins_bone,
+                                                  _DRIVER_TARGETS["deltoid"])
+                if abd_axis is not None and abd_axis[0] != rot_axis:
+                    abd_var = driver.variables.new()
+                    abd_var.name = "abd"
+                    abd_var.type = "TRANSFORMS"
+                    abd_var.targets[0].id = armature
+                    abd_var.targets[0].bone_target = insertion
+                    abd_var.targets[0].transform_type = abd_axis[0]
+                    abd_var.targets[0].transform_space = "LOCAL_SPACE"
+                    abd_add = "-abd" if abd_axis[1] > 0 else "abd"
+                    expr = ("min(1.0, max(0.0, (max(0.0, %sang)"
+                            " + max(0.0, %s)) / %.6f)) * scale"
+                            % (s_pos, abd_add, max_angle_rad))
+                else:
+                    expr = "min(1.0, max(0.0, %sang / %.6f)) * scale" % (
+                        s_pos, max_angle_rad)
+            else:
+                expr = "min(1.0, max(0.0, %sang / %.6f)) * scale" % (
+                    s_pos, max_angle_rad)
         else:
             rest_angle = by_name[origin].matrix_local.to_quaternion().rotation_difference(
                 ins_bone.matrix_local.to_quaternion()).angle

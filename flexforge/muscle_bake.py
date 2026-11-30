@@ -110,7 +110,7 @@ def apply_muscle_bake(obj, armature=None, displacement=DEFAULT_DISPLACEMENT,
                       drive_by_pose=False,
                       anatomical_taper=False,
                       directional_bias=False,
-                      smooth_iterations=0):
+                      smooth_iterations=0, bake_weights=None):
     """Create `Basis` + one corrective key per muscle on the active mesh.
 
     The segments of a muscle share its key, which is one-hot: 1.0 on the last
@@ -134,7 +134,8 @@ def apply_muscle_bake(obj, armature=None, displacement=DEFAULT_DISPLACEMENT,
     segments, bone_parents, radii = _muscle_segments_of_armature(armature, obj)
     if not segments:
         raise BakeError("No 'muscle_' bones found in the armature.")
-    weights = read_weights(obj)
+    skeletal_weights = read_weights(obj)
+    weights = bake_weights if bake_weights is not None else skeletal_weights
     coordinates = {vertex.index: (vertex.co[0], vertex.co[1], vertex.co[2])
                    for vertex in obj.data.vertices}
     deltas = compute_muscle_shape_deltas(coordinates, weights, segments,
@@ -181,7 +182,8 @@ def apply_muscle_bake(obj, armature=None, displacement=DEFAULT_DISPLACEMENT,
         drivers_added = attach_pose_drivers(obj, armature)
     stripped = 0
     if strip_muscle_weights:
-        collapsed = collapse_muscle_weights_to_parent(weights, bone_parents,
+        collapsed = collapse_muscle_weights_to_parent(skeletal_weights,
+                                                      bone_parents,
                                                       max_influences)
         write_weights(obj, collapsed)
         for group in list(obj.vertex_groups):

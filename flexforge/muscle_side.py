@@ -31,3 +31,9 @@ def passes_side(point, head, direction):
     offset = [point[i] - head[i] for i in range(3)]
     dot = sum(offset[i] * direction[i] for i in range(3))
     return dot >= 0.0
+
+def passes_side_planes(point, planes):
+    """True when `point` passes every `(origin, direction)` half-space plane."""
+    if not planes:
+        return True
+    return all(passes_side(point, origin, direction) for origin, direction in planes)

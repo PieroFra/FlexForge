@@ -40,6 +40,24 @@ def test_directional_factor_custom_fallback():
     assert muscle_anatomy.directional_factor("", (0.0, 1.0, 0.0)) == 1.0
 
 
+def test_directional_factor_lateral_compaction_and_deltoid():
+    # Eight families only: the deltoid is side-specific, not a global direction.
+    assert len(muscle_anatomy.ANATOMY_DIRECTIONS) == 8
+    assert "deltoid" not in muscle_anatomy.ANATOMY_DIRECTIONS
+    # A pure sideways delta on an anterior muscle is compacted near the floor.
+    side = muscle_anatomy.directional_factor("muscle_biceps_01", (1.0, 0.0, 0.0))
+    assert 0.15 < side < 0.25, side
+    # The deltoid bulges outward and up: the left helper follows (+X, +Z).
+    left = muscle_anatomy.directional_factor("muscle_deltoid_01", (0.85, 0.0, 0.52))
+    assert left > 0.99, left
+    # The exact opposite of the bulge direction collapses to the back floor.
+    back = muscle_anatomy.directional_factor("muscle_deltoid_01", (-0.85, 0.0, -0.52))
+    assert abs(back - 0.15) < 1e-9, back
+    # The right helper mirrors the bulge on -X with the same +Z lift.
+    right = muscle_anatomy.directional_factor("muscle_deltoid_r_01", (-0.85, 0.0, 0.52))
+    assert right > 0.99, right
+
+
 def test_smooth_shape_deltas_diffuses():
     deltas = {0: (1.0, 0.0, 0.0)}
     edges = [(0, 1), (1, 2), (2, 3), (3, 0)]
@@ -67,6 +85,7 @@ def _main():
         test_directional_factor_biceps,
         test_directional_factor_triceps,
         test_directional_factor_custom_fallback,
+        test_directional_factor_lateral_compaction_and_deltoid,
         test_smooth_shape_deltas_diffuses,
         test_smooth_shape_deltas_empty_edges,
     ]

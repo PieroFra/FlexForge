@@ -3,7 +3,7 @@
 # of bpy, so the skinning operator can be tested headless.
 
 from .muscle import MUSCLE_PREFIX
-from .muscle_side import passes_side, side_direction, unit_vector
+from .muscle_side import passes_side, passes_side_planes, side_direction, unit_vector
 from .weights import (
     EPS,
     MAX_INFLUENCES_DEFAULT,
@@ -76,6 +76,14 @@ def _capsule_side(value, head, tail):
         return side_direction(head, tail)
     side = value.get("side")
     return unit_vector(tuple(side)) if side else None
+
+def _capsule_planes(value, head, tail):
+    """Half-space planes of a capsule: explicit `side_planes` or the side axis."""
+    if isinstance(value, dict) and value.get("side_planes"):
+        return [(tuple(origin), unit_vector(tuple(direction)))
+                for origin, direction in value["side_planes"]]
+    side = _capsule_side(value, head, tail)
+    return [(head, side)] if side is not None else []
 
 def bone_radius(bone, fallback=DEFAULT_BONE_RADIUS):
     """Envelope radius of a rest bone: the larger of head/tail, or `fallback`."""
@@ -187,7 +195,8 @@ def compute_muscle_weights(existing_weights, vertex_coordinates,
                            intensity=DEFAULT_INTENSITY,
                            max_influences=MAX_INFLUENCES_DEFAULT,
                            bone_masks=None, exclude_tokens=None,
-                           mesh_diagonal=0.0, unit_scale=1.0):
+                           mesh_diagonal=0.0, unit_scale=1.0,
+                           preserve_skeletal=True):
     """Bind the `muscle_*` capsules on the vertices and report the result.
 
     `muscle_segments` is {muscle_name: (head, tail)} or a dict with the local
@@ -237,13 +246,18 @@ def compute_muscle_weights(existing_weights, vertex_coordinates,
         # it wins over the bone envelope (`min` kept it at the 0.1 default and
         # the span cap then dropped it to nothing, cancelling the Bind radius).
         # The comparison stays on the metre-valued `radius`, the maths run on
-        # the mesh-local `radius_local`.
-        if radius > DEFAULT_RADIUS:
+        # the mesh-local `radius_local`. A radius at the default still wins over
+        # the importer's 0.1 `EditBone` envelope (`bind_radius=0.15` clamped to
+        # 0.10 bound nothing), while an explicit smaller envelope is kept.
+        if radius > DEFAULT_RADIUS or (
+            radius >= DEFAULT_RADIUS - EPS
+            and float(capsule) >= DEFAULT_BONE_RADIUS * scale - EPS
+        ):
             effective = radius_local
         else:
             effective = min(radius_local, float(capsule))
         segments[str(name)] = (head, tail, effective,
-                               _capsule_side(value, head, tail))
+                               _capsule_planes(value, head, tail))
     masks = {str(name): _mask_vertices(existing_weights, set(owners))
              for name, owners in dict(bone_masks or {}).items()}
     masks = {name: allowed for name, allowed in masks.items() if allowed}
@@ -261,13 +275,13 @@ def compute_muscle_weights(existing_weights, vertex_coordinates,
     # reaches the skin. The span cap alone left short helpers off the skin and
     # they bound no vertex; the floor widens them just past their own skin.
     skins = {}
-    for name, (head, tail, capsule, side) in segments.items():
+    for name, (head, tail, capsule, planes) in segments.items():
         allowed = masks.get(name)
         nearest = None
         for index, coordinate in enumerate(vertex_coordinates):
             if allowed is not None and index not in allowed:
                 continue
-            if not passes_side(coordinate, head, side):
+            if not passes_side_planes(coordinate, planes):
                 continue
             distance = segment_distance(coordinate, head, tail)
             if nearest is None or distance < nearest:
@@ -276,26 +290,31 @@ def compute_muscle_weights(existing_weights, vertex_coordinates,
     segments = {
         name: (head, tail, _capsule_radius(
             capsule, head, tail, _chain_length(head, tail), mesh_diagonal,
-            scale, skins.get(name)), side)
-        for name, (head, tail, capsule, side) in segments.items()
+            scale, skins.get(name)), planes)
+        for name, (head, tail, capsule, planes) in segments.items()
     }
     combined = {}
     for index, coordinate in enumerate(vertex_coordinates):
         groups = dict(existing_weights.get(index, {}))
-        for name, (head, tail, capsule, side) in segments.items():
+        for name, (head, tail, capsule, planes) in segments.items():
             allowed = masks.get(name)
             if allowed is not None and index not in allowed:
                 continue
-            if not passes_side(coordinate, head, side):
+            if not passes_side_planes(coordinate, planes):
                 continue
             weight = capsule_weight(coordinate, head, tail, capsule) * intensity
             if weight > EPS:
                 groups[name] = groups.get(name, 0.0) + weight
         combined[index] = groups
 
-    limited = limit_influences(
-        _preserve_skeletal(combined, max_influences), max_influences
-    )
+    if preserve_skeletal:
+        limited = limit_influences(
+            _preserve_skeletal(combined, max_influences), max_influences
+        )
+    else:
+        limited = limit_influences(
+            combined, max(max_influences, len(segments) + 8)
+        )
     vertices_bound = 0
     muscles_bound = set()
     for groups in limited.values():

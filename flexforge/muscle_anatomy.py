@@ -37,16 +37,21 @@ def muscle_family_from_bone(bone_name):
 def directional_factor(bone_name, direction, min_back=0.15):
     """Scale a delta by how much it points along the anatomical direction."""
     family = muscle_family_from_bone(bone_name)
-    if family not in ANATOMY_DIRECTIONS:
+    if family in ANATOMY_DIRECTIONS:
+        anatomy = ANATOMY_DIRECTIONS[family]
+    elif family == "deltoid":
+        parts = str(bone_name or "").lower().replace(".", "_").split("_")
+        sign_x = -1.0 if "r" in parts else 1.0
+        anatomy = _normalize((sign_x * 0.85, 0.0, 0.52))
+    else:
         return 1.0
     unit = _normalize(direction)
     if unit is None:
         return 1.0
-    anatomy = ANATOMY_DIRECTIONS[family]
     dot = unit[0] * anatomy[0] + unit[1] * anatomy[1] + unit[2] * anatomy[2]
     dot = max(-1.0, min(1.0, dot))
     t = max(0.0, min(1.0, (dot + 1.0) * 0.5))
-    return min_back + (1.0 - min_back) * (t * t)
+    return min_back + (1.0 - min_back) * (t ** 6)
 
 
 def smooth_shape_deltas(deltas, edges, iterations=2, factor=0.5):
