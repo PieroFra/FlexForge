@@ -186,6 +186,12 @@ def apply_muscle_skinning(obj, armature=None, radius=DEFAULT_RADIUS,
     """
     if obj is None or getattr(obj, "type", None) != "MESH":
         raise SkinningError("An active mesh is required: select it first.")
+    if (getattr(obj, "library", None) is not None
+            or getattr(getattr(obj, "data", None), "library", None) is not None):
+        raise SkinningError(
+            "Cannot bind muscles on library-linked mesh '%s': make it local first."
+            % getattr(obj, "name", "mesh")
+        )
     if radius <= 0.0:
         raise SkinningError("The capsule radius must be greater than zero.")
     if armature is None:

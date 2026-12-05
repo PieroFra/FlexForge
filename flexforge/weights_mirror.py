@@ -8,7 +8,7 @@
 
 import bpy
 
-from .weight_nomi import LATERAL_SUFFIXES, invert_group_name
+from .weight_nomi import LATERAL_INFIXES, LATERAL_SUFFIXES, invert_group_name
 from .weight_transfer import (
     GRID_MIN_VERTICES, MAX_DISTANCE_DEFAULT, build_spatial_grid,
     nearest_vertex, nearest_vertex_grid,
@@ -25,11 +25,18 @@ from .weights import (
 
 
 def group_side(name):
-    """Return "L", "R" or None according to the name lateral suffix."""
+    """Return "L", "R" or None according to the name lateral suffix or infix."""
     for left, right in LATERAL_SUFFIXES:
         if name.endswith(left):
             return "L"
         if name.endswith(right):
+            return "R"
+    for left, right in LATERAL_INFIXES:
+        has_left = left in name
+        has_right = right in name
+        if has_left and not has_right:
+            return "L"
+        if has_right and not has_left:
             return "R"
     return None
 

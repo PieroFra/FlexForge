@@ -34,7 +34,8 @@ def _validate_path(path):
             "Invalid path: a file with the '%s' extension is required."
             % GLTF_EXTENSION
         )
-    root, extension = os.path.splitext(os.path.basename(path))
+    sample = path[2:] if path.startswith("//") else path
+    root, extension = os.path.splitext(os.path.basename(sample))
     if extension.lower() != GLTF_EXTENSION or not root.strip():
         raise ExportError(
             "Invalid path: missing file name before '%s'."
@@ -120,6 +121,14 @@ def export_glb(context, path, max_influences=MAX_INFLUENCES_DEFAULT):
     Raise `ExportError` on the checks.
     """
     path = _validate_path(path)
+    if path.startswith("//"):
+        data = getattr(bpy, "data", None)
+        if data is not None and hasattr(data, "filepath"):
+            if not data.filepath:
+                raise ExportError(
+                    "Save the .blend file first or specify an absolute .glb path."
+                )
+            path = bpy.path.abspath(path)
     mesh = _active_mesh(context)
     armature = _export_armature(context, mesh)
     max_influences = _valid_max_influences(max_influences)
@@ -174,6 +183,19 @@ def export_message(result, max_influences=MAX_INFLUENCES_DEFAULT):
     )
 
 
+def _path_property_kwargs():
+    kwargs = {
+        "name": "Path",
+        "subtype": "FILE_PATH",
+        "default": "//flexforge_export.glb",
+    }
+    str_prop = getattr(bpy.types, "StringProperty", None)
+    rna_props = getattr(getattr(str_prop, "bl_rna", None), "properties", None) or {}
+    if "is_path_supports_blend_relative" in rna_props:
+        kwargs["options"] = {"PATH_SUPPORTS_BLEND_RELATIVE"}
+    return kwargs
+
+
 class FLEXFORGE_OT_export_gltf(bpy.types.Operator):
     """Export the active skinned mesh to binary glTF (.glb)."""
 
@@ -185,11 +207,7 @@ class FLEXFORGE_OT_export_gltf(bpy.types.Operator):
     )
     bl_options = {"REGISTER", "UNDO"}
 
-    path: bpy.props.StringProperty(
-        name="Path",
-        subtype="FILE_PATH",
-        default="//flexforge_export.glb",
-    )
+    path: bpy.props.StringProperty(**_path_property_kwargs())
     max_influences: bpy.props.IntProperty(
         name="Max influences",
         default=MAX_INFLUENCES_DEFAULT,

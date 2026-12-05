@@ -127,6 +127,12 @@ def apply_muscle_bake(obj, armature=None, displacement=DEFAULT_DISPLACEMENT,
     """
     if getattr(obj, "type", None) != "MESH":
         raise BakeError("The active object is not a mesh.")
+    if (getattr(obj, "library", None) is not None
+            or getattr(getattr(obj, "data", None), "library", None) is not None):
+        raise BakeError(
+            "Cannot bake shape keys on library-linked mesh '%s': make it local first."
+            % getattr(obj, "name", "mesh")
+        )
     if armature is None:
         armature = armature_of_mesh(obj)
     if armature is None or getattr(armature, "type", None) != "ARMATURE":

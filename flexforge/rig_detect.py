@@ -108,6 +108,7 @@ def detect_rig(bone_names, parents=None):
 
     if parents is not None:
         topology_ok = True
+        has_shoulder = "shoulder.L" in anchor_of_name.values()
         for bone_name, parent_name in parents.items():
             if not parent_name or bone_name not in anchor_of_name:
                 continue
@@ -115,9 +116,11 @@ def detect_rig(bone_names, parents=None):
             if parent_canonical is None:
                 continue
             topology_checked += 1
-            allowed = _TOPOLOGY_EXPECTATIONS.get(anchor_of_name[bone_name], ())
+            anchor = anchor_of_name[bone_name]
+            allowed = _TOPOLOGY_EXPECTATIONS.get(anchor, ())
+            if anchor == "upper_arm.L" and not has_shoulder:
+                allowed = ("shoulder.L", "spine.002", "spine.001", "spine")
             if parent_canonical not in allowed:
-                anchor = anchor_of_name[bone_name]
                 if anchor not in topology_bad:
                     topology_bad.append(anchor)
         if topology_checked:

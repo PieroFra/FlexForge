@@ -13,6 +13,23 @@ BASIS_NAME = "Basis"
 class ClearError(Exception):
     """Raised when the flexforge data cannot be cleared."""
 
+def _is_linked(datablock):
+    """True when the object or its data belongs to an external library."""
+    return (
+        getattr(datablock, "library", None) is not None
+        or getattr(getattr(datablock, "data", None), "library", None) is not None
+    )
+
+
+def _clear_scale_props(obj):
+    """Remove `flexforge_*_scale` custom properties from `obj`."""
+    if not hasattr(obj, "keys"):
+        return
+    for key in list(obj.keys()):
+        if str(key).startswith(SHAPE_KEY_PREFIX) and str(key).endswith("_scale"):
+            del obj[key]
+
+
 def _clear_shape_keys(obj):
     """Remove the driver and block of every `flexforge_*` key; return how many.
 
@@ -65,8 +82,8 @@ def _clear_bones(armature):
         _select_only(previous_active, previous_selected)
     if error is not None:
         raise ClearError("Cannot return to Object Mode: %s" % error)
-    if initial_mode == "EDIT" and _set_mode(armature, "EDIT") is not None:
-        raise ClearError("Cannot return to Edit Mode.")
+    if initial_mode in ("EDIT", "POSE") and _set_mode(armature, initial_mode) is not None:
+        raise ClearError("Cannot return to %s Mode." % initial_mode)
     return removed
 
 def clear_flexforge_data(obj, armature=None):
@@ -74,14 +91,33 @@ def clear_flexforge_data(obj, armature=None):
     kind = getattr(obj, "type", None)
     report = {"bones": 0, "groups": 0, "shape_keys": 0}
     if kind == "MESH":
+        if _is_linked(obj):
+            raise ClearError(
+                "Cannot clear library-linked mesh '%s': make it local first."
+                % getattr(obj, "name", "mesh")
+            )
         rig = armature if armature is not None else armature_of_mesh(obj)
         report["groups"] = _clear_groups(obj)
         report["shape_keys"] = _clear_shape_keys(obj)
+        _clear_scale_props(obj)
     elif kind == "ARMATURE":
         rig = armature if armature is not None else obj
+        scene_objs = getattr(getattr(getattr(bpy, "context", None), "scene", None), "objects", ())
+        for scene_obj in scene_objs:
+            if (getattr(scene_obj, "type", None) == "MESH"
+                    and armature_of_mesh(scene_obj) is rig
+                    and not _is_linked(scene_obj)):
+                report["groups"] += _clear_groups(scene_obj)
+                report["shape_keys"] += _clear_shape_keys(scene_obj)
+                _clear_scale_props(scene_obj)
     else:
         raise ClearError("Select a mesh or an armature.")
     if rig is not None and getattr(rig, "type", None) == "ARMATURE":
+        if _is_linked(rig):
+            raise ClearError(
+                "Cannot clear library-linked armature '%s': make it local first."
+                % getattr(rig, "name", "Armature")
+            )
         report["bones"] = _clear_bones(rig)
     return report
 

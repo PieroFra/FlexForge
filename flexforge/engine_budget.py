@@ -7,6 +7,7 @@
 
 import bpy
 
+from .armatura import armature_of_mesh
 from .weights import MAX_INFLUENCES_DEFAULT, MAX_INFLUENCES_MIN, WeightsError, budget_report, limit_influences
 
 # Default budgets (game-ready character, LOD1).
@@ -148,7 +149,7 @@ def apply_engine_budget(obj, max_influences=MAX_INFLUENCES_DEFAULT, max_shape_ke
     """
     from .weights import read_weights, write_weights
 
-    armature = armature if armature is not None else getattr(obj, "parent", None)
+    armature = armature if armature is not None else armature_of_mesh(obj)
     bones = []
     if armature is not None:
         bones = [
@@ -163,6 +164,10 @@ def apply_engine_budget(obj, max_influences=MAX_INFLUENCES_DEFAULT, max_shape_ke
         max_influences, max_shape_keys, max_bones, lod,
     )
     write_weights(obj, result["weights"])
+    result["report"] = engine_budget_report(
+        result["weights"], keys, bones,
+        max_influences, max_shape_keys, max_bones, lod,
+    )
     return result
 
 

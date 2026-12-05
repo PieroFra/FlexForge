@@ -73,11 +73,12 @@ def _set_mode_no_undo(armature, mode):
 
 
 def _snapshot_state(armature, meshes):
-    """Record pre-existing helper bones, muscle groups and flexforge keys."""
+    """Record pre-existing helper bones, muscle groups, shape keys and scale props."""
     bones = getattr(getattr(armature, "data", None), "bones", ()) or ()
     bone_names = {b.name for b in bones if str(b.name).startswith(MUSCLE_PREFIX)}
     groups = {}
     keys = {}
+    props = {}
     for mesh in meshes:
         mid = id(mesh)
         groups[mid] = {
@@ -90,13 +91,28 @@ def _snapshot_state(armature, meshes):
             kb.name for kb in blocks
             if str(kb.name).startswith(SHAPE_KEY_PREFIX) or kb.name == BASIS_KEY_NAME
         }
-    return {"bones": bone_names, "groups": groups, "keys": keys}
+        if hasattr(mesh, "keys"):
+            props[mid] = {
+                str(k) for k in mesh.keys()
+                if str(k).startswith(SHAPE_KEY_PREFIX) and str(k).endswith("_scale")
+            }
+        else:
+            props[mid] = set()
+    return {"bones": bone_names, "groups": groups, "keys": keys, "props": props}
 
 
 def _rollback_state(armature, meshes, snapshot):
-    """Remove only the bones, groups and shape keys added during this run."""
+    """Remove only the bones, groups, shape keys and scale props added during this run."""
     for mesh in meshes:
         mid = id(mesh)
+        old_props = snapshot.get("props", {}).get(mid, set())
+        if hasattr(mesh, "keys"):
+            for k in list(mesh.keys()):
+                sk_name = str(k)
+                if (sk_name.startswith(SHAPE_KEY_PREFIX)
+                        and sk_name.endswith("_scale")
+                        and sk_name not in old_props):
+                    del mesh[k]
         sk = getattr(getattr(mesh, "data", None), "shape_keys", None)
         blocks = list(getattr(sk, "key_blocks", ()) or ())
         old_keys = snapshot["keys"].get(mid, set())

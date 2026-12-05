@@ -219,12 +219,12 @@ class FLEXFORGE_OT_create_biceps(bpy.types.Operator):
             except RuntimeError as error:
                 self.report({"ERROR"}, f"Cannot switch to Edit Mode: {error}")
                 return {"CANCELLED"}
+        names = None
         exit_error = None
         try:
             names = create_muscle_chain(armature, spec)
         except MuscleError as error:
             self.report({"ERROR"}, str(error))
-            return {"CANCELLED"}
         finally:
             # `edit_bones` populate `pose.bones` only once Edit Mode is left.
             if armature.mode == "EDIT":
@@ -232,17 +232,24 @@ class FLEXFORGE_OT_create_biceps(bpy.types.Operator):
                     bpy.ops.object.mode_set(mode="OBJECT")
                 except RuntimeError as error:
                     exit_error = error
+        if names is None:
+            if initial_mode in ("EDIT", "POSE") and armature.mode != initial_mode:
+                try:
+                    bpy.ops.object.mode_set(mode=initial_mode)
+                except RuntimeError:
+                    pass
+            return {"CANCELLED"}
         if exit_error is not None:
             self.report({"ERROR"}, f"Cannot return to Object Mode: {exit_error}")
             return {"CANCELLED"}
 
         setup_muscle_constraints(armature, names, spec)
 
-        if initial_mode == "EDIT":
+        if initial_mode in ("EDIT", "POSE"):
             try:
-                bpy.ops.object.mode_set(mode="EDIT")
+                bpy.ops.object.mode_set(mode=initial_mode)
             except RuntimeError as error:
-                self.report({"ERROR"}, f"Cannot return to Edit Mode: {error}")
+                self.report({"ERROR"}, f"Cannot return to {initial_mode} Mode: {error}")
 
         self.report(
             {"INFO"}, "Created %d segments: %s" % (len(names), ", ".join(names))

@@ -237,6 +237,10 @@ class FLEXFORGE_OT_create_muscle_preset(bpy.types.Operator):
             exit_error = _set_mode(armature, "OBJECT")
             _select_only(previous_active, previous_selected)
         if created is None:
+            if initial_mode in ("EDIT", "POSE"):
+                _select_only(armature, [armature])
+                _set_mode(armature, initial_mode)
+                _select_only(previous_active, previous_selected)
             return {"CANCELLED"}
         if exit_error is not None:
             self.report({"ERROR"}, f"Cannot return to Object Mode: {exit_error}")
@@ -244,11 +248,11 @@ class FLEXFORGE_OT_create_muscle_preset(bpy.types.Operator):
 
         _select_only(armature, [armature])
         setup_preset_constraints(armature, created)
-        _select_only(previous_active, previous_selected)
-        if initial_mode == "EDIT":
-            error = _set_mode(armature, "EDIT")
+        if initial_mode in ("EDIT", "POSE"):
+            error = _set_mode(armature, initial_mode)
             if error is not None:
-                self.report({"ERROR"}, f"Cannot return to Edit Mode: {error}")
+                self.report({"ERROR"}, f"Cannot return to {initial_mode} Mode: {error}")
+        _select_only(previous_active, previous_selected)
 
         names = [name for _, chain in created for name in chain]
         self.report(

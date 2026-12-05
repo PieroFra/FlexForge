@@ -133,6 +133,9 @@ class FLEXFORGE_OT_bake_bounce(bpy.types.Operator):
         if report["keys"] == 0:
             self.report({"WARNING"}, "No flexforge_* shape keys found on the active mesh.")
             return {"CANCELLED"}
+        if report["frames"] == 0:
+            self.report({"WARNING"}, "Scene frame range is empty (frame_start > frame_end).")
+            return {"CANCELLED"}
         message = bounce_message(report)
         print(message)
         self.report({"INFO"}, message)
