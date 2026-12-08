@@ -87,6 +87,32 @@ def _mesh_unit_scale(obj):
     scale = max(abs(value) for value in world.to_scale()) or 1.0
     return 1.0 / scale
 
+def resolve_unit_scale(obj, segments, diagonal=0.0):
+    """Mesh-local unit scale of `obj`, with a span heuristic as fallback.
+
+    The world matrix is authoritative when the mesh is scaled. When the matrix
+    reads 1.0 (e.g. a centimetre rig baked into its coordinates by
+    `transform_apply`), long helper chains on an oversized mesh mean the local
+    unit is not the metre the defaults are authored in. Malformed segment
+    entries are skipped. Returns 1.0 on every metre-scale rig.
+    """
+    world_scale = _mesh_unit_scale(obj)
+    if abs(world_scale - 1.0) > 1e-3:
+        return world_scale
+    spans = []
+    for value in dict(segments).values():
+        try:
+            head, tail = _segment_of(value)
+            spans.append(_distance(head, tail))
+        except (TypeError, IndexError, ValueError):
+            continue
+    if diagonal > 15.0 and spans:
+        sorted_spans = sorted(spans)
+        median_span = sorted_spans[len(sorted_spans) // 2]
+        if median_span > 2.0:
+            return max(1.0, median_span / 0.15)
+    return 1.0
+
 def _reported_bone_radius(bone):
     """True when the rest bone carries an explicit envelope radius."""
     return any(
@@ -200,7 +226,6 @@ def apply_muscle_skinning(obj, armature=None, radius=DEFAULT_RADIUS,
         raise SkinningError("An armature is required: add an Armature modifier.")
 
     matrix, scale = _armature_to_mesh_matrix(obj, armature)
-    unit_scale = _mesh_unit_scale(obj)
     bones = list(armature.data.bones)
     segments = {}
     bone_masks = {}
@@ -211,12 +236,9 @@ def apply_muscle_skinning(obj, armature=None, radius=DEFAULT_RADIUS,
             if matrix is not None:
                 head, tail = _matrix_point(matrix, head), _matrix_point(matrix, tail)
             envelope = bone_radius(bone) * scale if _reported_bone_radius(bone) else 0.0
-            # A default envelope reported by an importer (0.1 on a rig whose
-            # local unit is the centimetre) is 1 mm of real skin: the capsule is
-            # never thinner than the metre-based default expressed in the mesh
-            # unit, so a centimetre rig reaches the skin while a metre rig keeps
-            # the same 0.1 (`max(0.1, 0.1)`).
-            envelope = max(envelope, DEFAULT_BONE_RADIUS * unit_scale)
+            # Raw envelope here: the default-radius floor is applied only after
+            # the unit scale is resolved, so a scale=(1, 1, 1) centimetre rig
+            # is never clamped down to a metre-sized 0.1.
             segment = {"head_local": head, "tail_local": tail,
                        "radius": envelope}
             if is_torso_bone(_parent_owner(bone)):
@@ -235,6 +257,15 @@ def apply_muscle_skinning(obj, armature=None, radius=DEFAULT_RADIUS,
 
     coordinates = [tuple(vertex.co) for vertex in obj.data.vertices]
     diagonal = _mesh_diagonal(coordinates)
+    unit_scale = resolve_unit_scale(obj, segments, diagonal)
+    for name in segments:
+        # A default envelope reported by an importer (0.1 on a rig whose local
+        # unit is the centimetre) is 1 mm of real skin: the capsule is never
+        # thinner than the metre-based default expressed in the mesh unit, so
+        # a centimetre rig reaches the skin while a metre rig keeps the same
+        # 0.1 (`max(0.1, 0.1)`).
+        segments[name]["radius"] = max(segments[name]["radius"],
+                                       DEFAULT_BONE_RADIUS * unit_scale)
     existing = read_weights(obj)
     _attach_torso_side_planes(segments, torso_names, existing, coordinates,
                               bone_masks)

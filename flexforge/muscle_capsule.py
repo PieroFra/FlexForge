@@ -277,16 +277,23 @@ def compute_muscle_weights(existing_weights, vertex_coordinates,
     skins = {}
     for name, (head, tail, capsule, planes) in segments.items():
         allowed = masks.get(name)
-        nearest = None
+        dists = []
         for index, coordinate in enumerate(vertex_coordinates):
             if allowed is not None and index not in allowed:
                 continue
             if not passes_side_planes(coordinate, planes):
                 continue
-            distance = segment_distance(coordinate, head, tail)
-            if nearest is None or distance < nearest:
-                nearest = distance
-        skins[name] = nearest
+            dists.append(segment_distance(coordinate, head, tail))
+        if not dists:
+            skins[name] = None
+            continue
+        # On real rigged meshes, min(distance) locks onto hollow internal
+        # joint-cap rings or deep inter-muscular grooves instead of the outer
+        # skin surface. The 10th percentile of the distances ignores those
+        # internal outliers; with fewer than 10 vertices it is exact min().
+        in_cap = sorted(d for d in dists if d <= capsule + EPS)
+        pool = in_cap if in_cap else sorted(dists)
+        skins[name] = pool[len(pool) // 10]
     segments = {
         name: (head, tail, _capsule_radius(
             capsule, head, tail, _chain_length(head, tail), mesh_diagonal,

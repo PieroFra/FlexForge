@@ -127,6 +127,13 @@ def create_muscle_chain(armature, spec=None):
         bone.use_deform = True
         bone.use_connect = False
         bone.parent = previous
+        # Proportional envelope: a helper scaled to its own length keeps the
+        # capsule meaningful on any rig scale, instead of the 0.1 default.
+        seg_len = ((tail[0] - head[0]) ** 2 + (tail[1] - head[1]) ** 2
+                   + (tail[2] - head[2]) ** 2) ** 0.5
+        if seg_len > 1e-6:
+            bone.head_radius = max(1e-4, 0.5 * seg_len)
+            bone.tail_radius = max(1e-4, 0.35 * seg_len)
         previous = bone
 
     return names

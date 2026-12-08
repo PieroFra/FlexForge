@@ -107,12 +107,28 @@ def _chain_endpoints(bones, geometry):
     chain_axis = _subtract(last_tail, chain_head)
     return chain_head, chain_axis, _dot(chain_axis, chain_axis)
 
-def _anatomical_taper(point, chain_head, chain_axis, chain_sq):
-    """Fusiform envelope of a muscle: 0 at both joints, 1 in its belly."""
+def _anatomical_taper(point, chain_head, chain_axis, chain_sq, joint_margin=0.0):
+    """Fusiform envelope of a muscle: 0 at both joints, 1 in its belly.
+
+    With `joint_margin` (0 < margin < 0.5) the zero-crossings move inward:
+    the chain is faded out inside the margins, so the push never reaches
+    the joint crease. A degenerate chain keeps the full amplitude.
+    """
     if chain_sq is None or chain_sq <= GEOMETRY_EPS ** 2:
         return 1.0
     factor = _dot(_subtract(point, chain_head), chain_axis) / chain_sq
+    if 0.0 < joint_margin < 0.5:
+        factor = (factor - joint_margin) / (1.0 - 2.0 * joint_margin)
     return math.sin(math.pi * min(1.0, max(0.0, factor)))
+
+def joint_envelope(point, chain_head, chain_axis, chain_sq, joint_margin=0.15):
+    """Public joint guard: 0 inside the margins, 1 in the belly.
+
+    Same smooth clamped curve as `_anatomical_taper` with `joint_margin`;
+    a degenerate chain returns 1.0, consistently with the taper.
+    """
+    return _anatomical_taper(point, chain_head, chain_axis, chain_sq,
+                             joint_margin)
 
 def _blended_sample(point, bone_weights, geometry):
     """Direction, weight sum and blended radius seen by one vertex.
@@ -152,7 +168,9 @@ def compute_muscle_shape_deltas(vertex_coordinates, weights, muscle_segments,
                                 bone_radii=None,
                                 max_displacement_ratio=MAX_DISPLACEMENT_RATIO,
                                 anatomical_taper=False,
-                                directional_bias=False):
+                                directional_bias=False,
+                                weight_falloff=False,
+                                joint_margin=0.0):
     """Radial delta out of each `head->tail` segment, scaled by weight.
 
     The displacement of a muscle is split over its segments and capped at
@@ -162,9 +180,12 @@ def compute_muscle_shape_deltas(vertex_coordinates, weights, muscle_segments,
     are renormalized to the heaviest segment seen by the vertex, so the peak of
     a bucket reaches the cap instead of a fraction of it. With
     `anatomical_taper` the amplitude is scaled by a fusiform curve along the
-    whole muscle chain: zero at the tendons, one at the belly. With
-    `directional_bias` the amplitude of each segment also follows the anatomical
-    direction of its muscle family. Return {bone: {vertex: (dx, dy, dz)}}.
+    whole muscle chain: zero at the tendons, one at the belly (`joint_margin`
+    pulls the zeros inward). With `directional_bias` the amplitude of each
+    segment also follows the anatomical direction of its muscle family. With
+    `weight_falloff` the amplitude follows a smooth Hermite curve of the
+    vertex peak weight, so rim vertices fade out instead of jumping to full
+    displacement. Return {bone: {vertex: (dx, dy, dz)}}.
     """
     if displacement is None or displacement <= 0.0:
         raise BakeError("The displacement must be greater than 0.")
@@ -179,6 +200,14 @@ def compute_muscle_shape_deltas(vertex_coordinates, weights, muscle_segments,
     for bones in groups.values():
         share = displacement / len(bones)
         chain = _chain_endpoints(bones, geometry) if anatomical_taper else None
+        ref_peak = 0.0
+        if weight_falloff:
+            group_max_peak = max(
+                (max(vertex_weights.get(bone_name, 0.0)
+                     for bone_name in bones)
+                 for vertex_weights in weights.values()),
+                default=0.0)
+            ref_peak = max(0.15, 0.5 * group_max_peak)
         for vertex, vertex_weights in weights.items():
             bone_weights = {
                 bone_name: vertex_weights.get(bone_name, 0.0)
@@ -199,7 +228,10 @@ def compute_muscle_shape_deltas(vertex_coordinates, weights, muscle_segments,
             amplitude = min(share, max_displacement_ratio * radius)
             if chain is not None:
                 amplitude *= _anatomical_taper(point, chain[0], chain[1],
-                                               chain[2])
+                                               chain[2], joint_margin)
+            if weight_falloff:
+                u = min(1.0, max(0.0, peak / ref_peak))
+                amplitude *= u * u * (3.0 - 2.0 * u)
             for bone_name, weight, _own in samples:
                 scale = (weight / peak) * amplitude
                 if directional_bias:
