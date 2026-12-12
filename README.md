@@ -16,6 +16,8 @@ FlexForge is a Blender add-on that builds anatomical muscle systems on existing 
 
 ## Demo & 5-Step Workflow (Short Demo)
 
+- **Multi-angle demo**: [Watch multi-angle demo (MP4)](docs/media/flexforge_1_6_2_multiangle.mp4)
+
 0. **Detect & Full Body (Single Undo)** — run *Detect rig* on the selected armature to see the convention and which presets match, then run *Create full body*: FlexForge runs the complete end-to-end pipeline in **one undo step** — helper bone creation, capsule skinning, shape-key + driver baking, deformation verification, and LOD-aware engine budget checks (with rollback on error and budget warnings when limits are exceeded).
 1. **Create & Bind** — open the FlexForge panel in the Sidebar (N-panel), pick a target rig and muscle preset, then *Create Muscle* and *Bind Muscles*. FlexForge creates the helper bones and binds them: it adds the missing `muscle_*` vertex groups and writes the weights onto the mesh you already have (no muscle mesh is generated).
 2. **Pose & Adjust** — pose the rig: muscles contract and bulge driven by the armature (`drive_by_pose`). Tweak the *Muscle Bulge Controls* (bulge scale, directional bias, smoothing) until the flex looks right.
