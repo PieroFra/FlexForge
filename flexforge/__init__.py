@@ -5,7 +5,7 @@
 bl_info = {
     "name": "FlexForge",
     "author": "FlexForge",
-    "version": (1, 6, 2),
+    "version": (1, 7, 0),
     "blender": (4, 2, 0),
     "location": "View3D > Sidebar > FlexForge",
     "description": "Muscles with helper bones, weights toolkit (transfer, cleanup, mirror) and glTF export for Godot and Unity.",
@@ -30,6 +30,7 @@ from . import (
     export_gltf,
     i18n,
     muscle,
+    muscle_anim_bake,
     muscle_bake,
     muscle_bounce,
     muscle_clear,
@@ -64,6 +65,7 @@ _CLASSES = (
     engine_budget.FLEXFORGE_OT_apply_budget,
     rig_detect.FLEXFORGE_OT_detect_rig,
     muscle_fullbody.FLEXFORGE_OT_apply_full_body,
+    muscle_anim_bake.FLEXFORGE_OT_bake_pose_drivers,
 )
 
 

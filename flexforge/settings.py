@@ -47,6 +47,17 @@ class FlexForgeSettings(bpy.types.PropertyGroup):
         name="Smooth", description="Laplacian smoothing iterations", default=2, min=0, max=5)
     drive_by_pose: bpy.props.BoolProperty(
         name="Drive by pose", description="Drive contraction from the pose", default=True)
+    engine_safe: bpy.props.BoolProperty(
+        name="Engine-safe drivers",
+        description="Use simple linear pose drivers with F-Curve clamp where possible",
+        default=False)
+    shape_policy: bpy.props.EnumProperty(
+        name="Shape policy",
+        description="Policy for flexforge_* shape keys exceeding the LOD cap",
+        items=(("REPORT", "Report only", ""),
+               ("MUTE", "Mute excess keys", ""),
+               ("PRUNE", "Prune excess keys (keep top-K)", "")),
+        default="REPORT")
     bind_radius: bpy.props.FloatProperty(
         name="Bind radius", description="Capsule radius for Bind muscles",
         default=0.15, min=0.01, max=1.0)

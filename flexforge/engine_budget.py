@@ -1,21 +1,19 @@
 # FlexForge - engine budget helper (pure, no bpy objects).
-# Reports and fits the budget a character must respect to be delivered to a
-# game engine: influences per vertex (default 4, reused from weights.py),
-# baked shape keys and exported bones, scaled per LOD level.
-# The bpy operator that applies it lives in this module as well, but the
-# report/fit helpers are pure and shared with the tests.
+# Reports and fits the budget a game-ready character must respect: influences
+# per vertex (default 4), baked shape keys, exported bones, driver costs and
+# blendshape VRAM per LOD level. The operator lives here too, at the bottom.
 
 import bpy
 
 from .armatura import armature_of_mesh
+from .shape_budget import apply_shape_key_policy, estimate_blendshape_vram_bytes
 from .weights import MAX_INFLUENCES_DEFAULT, MAX_INFLUENCES_MIN, WeightsError, budget_report, limit_influences
 
 # Default budgets (game-ready character, LOD1).
 DEFAULT_MAX_SHAPE_KEYS = 10
 DEFAULT_MAX_BONES = 60
 
-# LOD multipliers: LOD0 is the hero mesh (unlimited), LOD1 is the default
-# budget, higher LODs shrink the budgets linearly (floor division, min 1).
+# LOD levels: LOD0 is the hero mesh (unlimited), higher LODs use the caps.
 LOD_LEVELS = (0, 1, 2, 3)
 
 
@@ -24,13 +22,7 @@ class BudgetError(WeightsError):
 
 
 def lod_budgets(lod, max_shape_keys=DEFAULT_MAX_SHAPE_KEYS, max_bones=DEFAULT_MAX_BONES):
-    """Return the (shape_keys, bones) budgets for a LOD level.
-
-    LOD 0 means no cap (hero mesh). For LOD >= 1 the given caps are the
-    absolute budgets for that LOD: the caller sets them per LOD, the level
-    is validated and recorded in the report. Raise BudgetError for unknown
-    levels or bad caps.
-    """
+    """Return the (shape_keys, bones) budgets of `lod`; LOD 0 has no cap."""
     if lod not in LOD_LEVELS:
         raise BudgetError("Unknown LOD level %r: expected one of %s." % (lod, LOD_LEVELS))
     if not isinstance(max_shape_keys, int) or isinstance(max_shape_keys, bool) or max_shape_keys < 1:
@@ -42,27 +34,20 @@ def lod_budgets(lod, max_shape_keys=DEFAULT_MAX_SHAPE_KEYS, max_bones=DEFAULT_MA
     return (max_shape_keys, max_bones)
 
 
-def engine_budget_report(weights, shape_keys, bones, max_influences=MAX_INFLUENCES_DEFAULT, max_shape_keys=DEFAULT_MAX_SHAPE_KEYS, max_bones=DEFAULT_MAX_BONES, lod=1):
-    """Budget report for `weights`, baked shape keys and exported bones.
+def engine_budget_report(weights, shape_keys, bones, max_influences=MAX_INFLUENCES_DEFAULT, max_shape_keys=DEFAULT_MAX_SHAPE_KEYS, max_bones=DEFAULT_MAX_BONES, lod=1, drivers=0, scripted_python_drivers=0, vram_bytes=0):
+    """Budget report for weights, shape key names, bone names and GPU cost.
 
-    `shape_keys` and `bones` are iterables of names (only the counts are
-    reported). `lod` selects the scaled budgets from lod_budgets; the report
-    keeps the original caps in max_shape_keys/max_bones for the message.
-    Raise BudgetError if max_influences < 1 or the LOD is unknown.
+    Only the counts of `shape_keys`/`bones` are reported; the LOD caps are
+    echoed back for the message.
     """
     if max_influences < MAX_INFLUENCES_MIN:
-        raise BudgetError(
-            "The maximum number of influences must be at least %d." % MAX_INFLUENCES_MIN
-        )
+        raise BudgetError("The maximum number of influences must be at least %d." % MAX_INFLUENCES_MIN)
     shape_keys = list(shape_keys)
     bones = list(bones)
     keys_cap, bones_cap = lod_budgets(lod, max_shape_keys, max_bones)
     base = budget_report(weights, max_influences)
-    within = (
-        base["over_budget"] == 0
-        and len(shape_keys) <= keys_cap
-        and len(bones) <= bones_cap
-    )
+    within = (base["over_budget"] == 0 and len(shape_keys) <= keys_cap
+              and len(bones) <= bones_cap)
     return {
         "vertices": base["vertices"],
         "over_budget": base["over_budget"],
@@ -73,21 +58,19 @@ def engine_budget_report(weights, shape_keys, bones, max_influences=MAX_INFLUENC
         "lod": lod,
         "max_shape_keys": keys_cap,
         "max_bones": bones_cap,
+        "drivers": int(drivers),
+        "scripted_python_drivers": int(scripted_python_drivers),
+        "vram_bytes": int(vram_bytes),
     }
 
 
 def fit_engine_budget(weights, shape_keys, bones, max_influences=MAX_INFLUENCES_DEFAULT, max_shape_keys=DEFAULT_MAX_SHAPE_KEYS, max_bones=DEFAULT_MAX_BONES, lod=1):
-    """Fit weights, shape keys and bones to the LOD budget.
+    """Fit weights, keys and bones to the LOD budget; never mutates the inputs.
 
-    Pure: never mutates the inputs. Weights are limited and renormalised via
-    limit_influences; shape keys and bones are truncated in order. Returns
-    {weights, shape_keys, bones, report} where report is the budget report
-    of the fitted data.
+    Returns {weights, shape_keys, bones, report} with the fitted report.
     """
     if not isinstance(max_influences, int) or isinstance(max_influences, bool) or max_influences < MAX_INFLUENCES_MIN:
-        raise BudgetError(
-            "The maximum number of influences must be at least %d." % MAX_INFLUENCES_MIN
-        )
+        raise BudgetError("The maximum number of influences must be at least %d." % MAX_INFLUENCES_MIN)
     shape_keys = list(shape_keys)
     bones = list(bones)
     keys_cap, bones_cap = lod_budgets(lod, max_shape_keys, max_bones)
@@ -108,7 +91,7 @@ def fit_engine_budget(weights, shape_keys, bones, max_influences=MAX_INFLUENCES_
 
 def budget_message(report):
     """Engine budget summary line, in English and unambiguous."""
-    return (
+    message = (
         "FlexForge - budget: vertices=%d over_budget=%d max_influences=%d "
         "shape_keys=%d/%d bones=%d/%d within_budget=%s lod=%d"
         % (
@@ -123,6 +106,13 @@ def budget_message(report):
             report["lod"],
         )
     )
+    if report.get("drivers") or report.get("vram_bytes"):
+        message += " drivers=%d scripted=%d vram_bytes=%d" % (
+            report.get("drivers", 0),
+            report.get("scripted_python_drivers", 0),
+            report.get("vram_bytes", 0),
+        )
+    return message
 
 
 def _flexforge_keys(obj):
@@ -138,25 +128,32 @@ def _flexforge_keys(obj):
     return keys
 
 
-def apply_engine_budget(obj, max_influences=MAX_INFLUENCES_DEFAULT, max_shape_keys=DEFAULT_MAX_SHAPE_KEYS, max_bones=DEFAULT_MAX_BONES, lod=1, armature=None):
+def _driver_costs(obj):
+    """Driver counts of a mesh; zeroes until muscle_drivers exposes them."""
+    try:
+        from .muscle_drivers import count_driver_costs
+    except ImportError:
+        return {"drivers": 0, "scripted_python_drivers": 0, "simple_drivers": 0}
+    return count_driver_costs(obj)
+
+
+def apply_engine_budget(obj, max_influences=MAX_INFLUENCES_DEFAULT, max_shape_keys=DEFAULT_MAX_SHAPE_KEYS, max_bones=DEFAULT_MAX_BONES, lod=1, armature=None, shape_policy="REPORT"):
     """Apply the LOD budget to a mesh and return the fitted report.
 
-    Reads the live weights, the baked flexforge_* shape keys and the deform
-    bones of the (optional) armature, fits them with fit_engine_budget and
-    writes the limited weights back. Shape keys and bones are reported, not
-    deleted: deleting keys/bones would be destructive and is left to the
-    operator Clear muscles.
+    Fits the live weights, the flexforge_* keys and the deform bones of the
+    (optional) armature and writes the limited weights back. The keys follow
+    `shape_policy`: REPORT ranks only, MUTE/PRUNE act over the LOD cap.
     """
     from .weights import read_weights, write_weights
 
     armature = armature if armature is not None else armature_of_mesh(obj)
-    bones = []
-    if armature is not None:
-        bones = [
-            bone.name
-            for bone in getattr(getattr(armature, "data", None), "bones", ())
-            if getattr(bone, "use_deform", False)
-        ]
+    deform_bones = getattr(getattr(armature, "data", None), "bones", ()) if armature is not None else ()
+    bones = [bone.name for bone in deform_bones if getattr(bone, "use_deform", False)]
+    keys_cap, _ = lod_budgets(lod, max_shape_keys, max_bones)
+    try:
+        policy_report = apply_shape_key_policy(obj, keys_cap, policy=shape_policy)
+    except ValueError as error:
+        raise BudgetError(str(error))
     weights = read_weights(obj)
     keys = _flexforge_keys(obj)
     result = fit_engine_budget(
@@ -164,10 +161,16 @@ def apply_engine_budget(obj, max_influences=MAX_INFLUENCES_DEFAULT, max_shape_ke
         max_influences, max_shape_keys, max_bones, lod,
     )
     write_weights(obj, result["weights"])
+    driver_costs = _driver_costs(obj)
+    num_verts = len(getattr(getattr(obj, "data", None), "vertices", ()) or ())
     result["report"] = engine_budget_report(
         result["weights"], keys, bones,
         max_influences, max_shape_keys, max_bones, lod,
+        drivers=driver_costs["drivers"],
+        scripted_python_drivers=driver_costs["scripted_python_drivers"],
+        vram_bytes=estimate_blendshape_vram_bytes(num_verts, len(keys)),
     )
+    result["shape_policy"] = policy_report
     return result
 
 
@@ -208,6 +211,16 @@ class FLEXFORGE_OT_apply_budget(bpy.types.Operator):
         ),
         default="1",
     )
+    shape_policy: bpy.props.EnumProperty(
+        name="Shape policy",
+        description="What to do with the flexforge_* keys over the LOD cap",
+        items=(
+            ("REPORT", "Report only", ""),
+            ("MUTE", "Mute excess keys", ""),
+            ("PRUNE", "Prune excess keys (keep top-K)", ""),
+        ),
+        default="REPORT",
+    )
 
     def execute(self, context):
         obj = context.view_layer.objects.active
@@ -225,6 +238,7 @@ class FLEXFORGE_OT_apply_budget(bpy.types.Operator):
                 getattr(self, "max_shape_keys", DEFAULT_MAX_SHAPE_KEYS),
                 getattr(self, "max_bones", DEFAULT_MAX_BONES),
                 lod_level,
+                shape_policy=getattr(self, "shape_policy", "REPORT"),
             )
         except WeightsError as error:
             self.report({"ERROR"}, str(error))

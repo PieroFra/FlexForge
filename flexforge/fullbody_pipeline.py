@@ -191,6 +191,7 @@ def run_full_body_pipeline(
     directional_bias=True, smooth_iterations=2, drive_by_pose=True,
     max_influences=MAX_INFLUENCES_DEFAULT, lod=1,
     max_shape_keys=DEFAULT_MAX_SHAPE_KEYS, max_bones=DEFAULT_MAX_BONES,
+    engine_safe=False, shape_policy="REPORT",
 ):
     """Run the full-body pipeline from helper creation to engine budget."""
     if armature is None or getattr(armature, "type", None) != "ARMATURE":
@@ -250,6 +251,7 @@ def run_full_body_pipeline(
                 drive_by_pose=drive_by_pose, anatomical_taper=anatomical_taper,
                 directional_bias=directional_bias, smooth_iterations=smooth_iterations,
                 bake_weights=skin_report.get("bake_weights"),
+                engine_safe=engine_safe,
             )
             total_keys += bake_report.get("shape_keys", 0)
             total_drivers += bake_report.get("drivers_added", 0)
@@ -259,6 +261,7 @@ def run_full_body_pipeline(
             last_budget = apply_engine_budget(
                 mesh, max_influences=max_influences, max_shape_keys=max_shape_keys,
                 max_bones=max_bones, lod=lod, armature=armature,
+                shape_policy=shape_policy,
             )
             budgets[mesh_name] = last_budget
             warn = _over_budget_warning(mesh, mesh_name, last_budget, deform_count, max_shape_keys, max_bones, lod)

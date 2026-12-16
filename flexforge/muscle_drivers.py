@@ -111,11 +111,26 @@ def _driver_bone_pair(armature, bones, key_name):
                     return origin, insertion
     return None, None
 
-def attach_pose_drivers(obj, armature, max_angle_rad=DEFAULT_MAX_ANGLE_RAD):
+def _limit_bulge(fcurve):
+    """Clamp a linear driver curve to `[0.0, MAX_BULGE_SCALE]`."""
+    try:
+        modifier = fcurve.modifiers.new(type="LIMITS")
+        modifier.use_min_y = True
+        modifier.min_y = 0.0
+        modifier.use_max_y = True
+        modifier.max_y = MAX_BULGE_SCALE
+    except AttributeError:
+        pass
+
+def attach_pose_drivers(obj, armature, max_angle_rad=DEFAULT_MAX_ANGLE_RAD,
+                        engine_safe=False):
     """Drive each `flexforge_*` key from the angle of its muscle bone.
 
-    Needs a parent (`origin`) and a `STRETCH_TO` subtarget (`insertion`).
-    `max_angle_rad` is the angle that saturates the driver and must be positive.
+    Needs parent (`origin`) and `STRETCH_TO` subtarget (`insertion`). With
+    `engine_safe=True`, single-axis linear families use a call-free ramp +
+    `LIMITS` modifier (`is_simple_expression=True`); non-linear/multi-var
+    families (`calf`, `gluteus`, `pectoral`, `latissimus`, `ROTATION_DIFF`)
+    fall back to `SCRIPTED`.
     """
     if max_angle_rad <= 0.0:
         raise BakeError("max_angle_rad must be positive.")
@@ -145,7 +160,8 @@ def attach_pose_drivers(obj, armature, max_angle_rad=DEFAULT_MAX_ANGLE_RAD):
         except AttributeError:
             pass
         key_block.driver_remove("value")
-        driver = key_block.driver_add("value").driver
+        fcurve = key_block.driver_add("value")
+        driver = fcurve.driver
         driver.type = "SCRIPTED"
         variable = driver.variables.new()
         variable.name = "ang"
@@ -184,6 +200,9 @@ def attach_pose_drivers(obj, armature, max_angle_rad=DEFAULT_MAX_ANGLE_RAD):
                 else:
                     expr = "min(1.0, max(0.0, %sang / %.6f)) * scale" % (
                         s_pos, max_angle_rad)
+            elif engine_safe:
+                expr = "%sang * %.6f * scale" % (s_pos, 1.0 / max_angle_rad)
+                _limit_bulge(fcurve)
             else:
                 expr = "min(1.0, max(0.0, %sang / %.6f)) * scale" % (
                     s_pos, max_angle_rad)
@@ -206,3 +225,19 @@ def attach_pose_drivers(obj, armature, max_angle_rad=DEFAULT_MAX_ANGLE_RAD):
         driver.expression = expr
         created += 1
     return created
+
+def count_driver_costs(obj):
+    """Count total, non-simple Python scripted, and simple shape-key drivers."""
+    shape_keys = getattr(getattr(obj, "data", None), "shape_keys", None)
+    fcurves = getattr(getattr(shape_keys, "animation_data", None), "drivers",
+                      None) or ()
+    total = 0
+    scripted_python = 0
+    for fcurve in fcurves:
+        total += 1
+        driver = getattr(fcurve, "driver", fcurve)
+        if (getattr(driver, "type", "") == "SCRIPTED"
+                and not bool(getattr(driver, "is_simple_expression", False))):
+            scripted_python += 1
+    return {"drivers": total, "scripted_python_drivers": scripted_python,
+            "simple_drivers": total - scripted_python}

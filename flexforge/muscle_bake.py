@@ -184,7 +184,7 @@ def apply_muscle_bake(obj, armature=None, displacement=DEFAULT_DISPLACEMENT,
                       drive_by_pose=False,
                       anatomical_taper=False,
                       directional_bias=False,
-                      smooth_iterations=0, bake_weights=None):
+                      smooth_iterations=0, bake_weights=None, engine_safe=False):
     """Create `Basis` + one corrective key per muscle on the active mesh.
 
     The segments of a muscle share its key, which is one-hot: 1.0 on the last
@@ -196,7 +196,8 @@ def apply_muscle_bake(obj, armature=None, displacement=DEFAULT_DISPLACEMENT,
     tendons and one at the belly of the muscle. With `directional_bias` the push
     follows the anatomical side of the muscle family, and with
     `smooth_iterations` above zero the deltas are Laplacian-smoothed over the
-    mesh edges before the keys are created.
+    mesh edges before the keys are created. With `engine_safe` the pose drivers
+    stay simple linear expressions where the family allows it.
     Return {shape_keys, vertices_displaced, stripped_muscles, drivers_added}.
     """
     if getattr(obj, "type", None) != "MESH":
@@ -308,7 +309,7 @@ def apply_muscle_bake(obj, armature=None, displacement=DEFAULT_DISPLACEMENT,
     apply_one_hot_values(created)
     drivers_added = 0
     if drive_by_pose:
-        drivers_added = attach_pose_drivers(obj, armature)
+        drivers_added = attach_pose_drivers(obj, armature, engine_safe=engine_safe)
     stripped = 0
     if strip_muscle_weights:
         collapsed = collapse_muscle_weights_to_parent(skeletal_weights,
@@ -343,6 +344,7 @@ class FLEXFORGE_OT_bake_shape_keys(bpy.types.Operator):
     anatomical_taper: bpy.props.BoolProperty(name="Anatomical taper", default=False)
     directional_bias: bpy.props.BoolProperty(name="Directional bias", default=False)
     smooth_iterations: bpy.props.IntProperty(name="Smooth iterations", default=0, min=0, max=5)
+    engine_safe: bpy.props.BoolProperty(name="Engine-safe drivers", default=False)
 
     def execute(self, context):
         obj = context.view_layer.objects.active
@@ -369,7 +371,8 @@ class FLEXFORGE_OT_bake_shape_keys(bpy.types.Operator):
                                        drive_by_pose=bool(getattr(self, "drive_by_pose", False)),
                                        anatomical_taper=bool(getattr(self, "anatomical_taper", False)),
                                        directional_bias=bool(getattr(self, "directional_bias", False)),
-                                       smooth_iterations=int(getattr(self, "smooth_iterations", 0)))
+                                       smooth_iterations=int(getattr(self, "smooth_iterations", 0)),
+                                       engine_safe=bool(getattr(self, "engine_safe", False)))
         except BakeError as error:
             self.report({"ERROR"}, str(error))
             return {"CANCELLED"}

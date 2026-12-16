@@ -2,12 +2,30 @@ extends SceneTree
 
 func _init() -> void:
 	var args := OS.get_cmdline_user_args()
-	if args.size() < 1:
-		push_error("Usage: godot --headless --script godot_import_check.gd -- <file.glb>")
+	# First non-flag argument is the .glb; `--min-anims N` raises the animation
+	# floor and `--require-anims` is the shorthand for N = 1.
+	var glb_path := ""
+	var min_anims := 0
+	var index := 0
+	while index < args.size():
+		var arg: String = args[index]
+		if arg == "--min-anims" and index + 1 < args.size():
+			min_anims = max(0, int(args[index + 1]))
+			index += 2
+			continue
+		if arg == "--require-anims":
+			min_anims = 1
+			index += 1
+			continue
+		if glb_path == "":
+			glb_path = arg
+		index += 1
+
+	if glb_path == "":
+		push_error("Usage: godot --headless --script godot_import_check.gd -- <file.glb> [--min-anims N] [--require-anims]")
 		quit(2)
 		return
 
-	var glb_path := args[0]
 	var doc := GLTFDocument.new()
 	var state := GLTFState.new()
 	var err := doc.append_from_file(glb_path, state)
@@ -32,10 +50,16 @@ func _init() -> void:
 	_walk(scene, counts)
 	scene.free()
 
-	if counts["bones"] < 1 or counts["meshes"] < 1 or counts["shape_keys"] < 1:
+	if counts["bones"] < 1 or counts["meshes"] < 1 or counts["shape_keys"] < 1 or counts["anims"] < min_anims:
 		push_error(
-			"ENGINE_CHECK_FAIL | engine=godot | file=%s | bones=%d | meshes=%d | shape_keys=%d"
-			% [glb_path.get_file(), counts["bones"], counts["meshes"], counts["shape_keys"]]
+			"ENGINE_CHECK_FAIL | engine=godot | file=%s | bones=%d | meshes=%d | shape_keys=%d | anims=%d"
+			% [
+				glb_path.get_file(),
+				counts["bones"],
+				counts["meshes"],
+				counts["shape_keys"],
+				counts["anims"],
+			]
 		)
 		quit(1)
 		return

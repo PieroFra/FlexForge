@@ -3,6 +3,22 @@
 All notable changes to FlexForge are documented in this file.
 The project adheres to Semantic Versioning.
 
+## [1.7.0] - 2026-12-16
+
+### Added
+
+- Pose-driver animation baking (`flexforge/muscle_anim_bake.py`, `flexforge.bake_pose_drivers`): non-destructive two-phase sampling and keyframe insertion for `flexforge_*` shape keys (`keep_drivers=True`, `mute_drivers=True`, `NaN`/`Inf` sanitized) so pose-driven muscles export as glTF morph animations.
+- RNA-filtered glTF morph/animation export (`flexforge/export_selezione.py::filter_gltf_kwargs`, `flexforge/export_gltf.py`): explicitly requests `export_morph=True` and `export_animations=True` via RNA property introspection with zero `bpy.app.version` branches.
+- Shape-key importance & VRAM budget (`flexforge/shape_budget.py`, `flexforge/engine_budget.py`): `score_shape_key`, `estimate_blendshape_vram_bytes`, `rank_shape_keys`, and `apply_shape_key_policy` supporting `REPORT` (default), `MUTE`, and `PRUNE`, plus `drivers`, `scripted_python_drivers`, and `vram_bytes` metrics in `engine_budget_report`.
+- Engine-safe pose drivers (`flexforge/muscle_drivers.py`): optional `engine_safe=False` flag generating call-free linear ramps with F-Curve `LIMITS` clamping (`is_simple_expression=True`) and documented fallback to `SCRIPTED` for non-linear/multi-variable families, plus `count_driver_costs` and `tools/scripts/probe_driver_cost.py`.
+- Packaging helper (`tools/scripts/package_release.ps1`): stages runtime addon files in `$env:TEMP` and builds/validates `dist/flexforge-1.7.0.zip`.
+
+### Changed
+
+- Exposed `engine_safe`, `shape_policy`, and `flexforge.bake_pose_drivers` in `flexforge/settings.py`, `flexforge/ui.py`, `flexforge/i18n.py` (`it_IT`), `flexforge/muscle_bake.py`, `flexforge/muscle_fullbody.py`, and `flexforge/fullbody_pipeline.py`.
+- Extended `tools/scripts/godot_import_check.gd` (`--min-anims` / `--require-anims`) and `tools/scripts/verify_fullbody_godot.py` to animate, bake pose drivers, assert `.glb` morph `"weights"` tracks, and verify `anims >= 1` in Godot 4.7.2.
+- Added `tests/test_muscle_anim_bake.py`, `tests/test_shape_budget.py`, and `tests/test_muscle_drivers.py`.
+
 ## [1.6.2] - 2026-12-04
 
 ### Changed

@@ -29,6 +29,7 @@ _OPERATOR_LABELS = {
     "Bind muscles": "Collega muscoli",
     "Bake shape keys": "Cottura shape key",
     "Bake skin bounce": "Cottura rimbalzo pelle",
+    "Bake pose drivers": "Cottura driver posa",
     "Clear muscles": "Pulisci muscoli",
     "Transfer weights": "Trasferisci pesi",
     "Clean weights": "Pulisci pesi",
@@ -72,6 +73,13 @@ _PROPERTY_NAMES = {
     "Threshold": "Soglia",
     "Bind radius": "Raggio di collegamento",
     "LOD": "LOD",
+    "Engine-safe drivers": "Driver compatibili motore",
+    "Shape policy": "Politica shape key",
+    "Report only": "Solo report",
+    "Mute excess keys": "Silenzia chiavi in eccesso",
+    "Prune excess keys (keep top-K)": "Rimuovi chiavi in eccesso (tieni top-K)",
+    "Keep drivers": "Mantieni driver",
+    "Mute drivers": "Silenzia driver",
 }
 
 

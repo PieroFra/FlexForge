@@ -1,8 +1,10 @@
 # Headless Blender -> Godot 4.7.2 E2E verification for Phase 1.6 full-body.
 # Builds synthetic Mixamo-like (Xbot) and ARP-like (SpaceDwarf) rigs + meshes,
 # runs flexforge.apply_full_body, exports .glb, and runs godot_import_check.gd.
+import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -16,6 +18,7 @@ if str(ROOT) not in sys.path:
 
 import flexforge  # noqa: E402
 from flexforge.export_gltf import export_glb  # noqa: E402
+from flexforge.muscle_anim_bake import bake_pose_drivers  # noqa: E402
 from flexforge.rig_detect import detect_rig  # noqa: E402
 
 GODOT_SCRIPT = str(ROOT / "tools" / "scripts" / "godot_import_check.gd")
@@ -27,18 +30,28 @@ SCRATCH_DIR = Path(
 
 def _resolve_godot_bin():
     env_bin = os.environ.get("GODOT_BIN")
-    if env_bin:
+    if env_bin and os.path.isfile(env_bin):
         return env_bin
     which_bin = shutil.which("godot")
     if which_bin:
         return which_bin
+    win_dir = Path.home() / "AppData" / "Local" / "Programs" / "Godot"
+    if win_dir.is_dir():
+        for name in (
+            "Godot_v4.7.2-stable_win64_console.exe",
+            "Godot_v4.7.2-stable_win64.exe",
+        ):
+            cand = win_dir / name
+            if cand.is_file():
+                return str(cand)
+        for cand in sorted(win_dir.glob("Godot_v*_win64_console.exe"), reverse=True):
+            return str(cand)
+        for cand in sorted(win_dir.glob("Godot_v*_win64.exe"), reverse=True):
+            return str(cand)
     home_candidate = Path.home() / "godot" / "Godot_v4.7.2-stable_linux.x86_64"
     if home_candidate.is_file():
         return str(home_candidate)
-    raise FileNotFoundError(
-        "Godot binary not found: set GODOT_BIN, add 'godot' to PATH, "
-        "or place Godot_v4.7.2-stable_linux.x86_64 under Path.home() / 'godot'"
-    )
+    return None
 
 MIXAMO_SPEC = {
     "name": "MixamoXbotLike",
@@ -175,6 +188,47 @@ def _build_rig_and_mesh(spec):
     return rig, mesh
 
 
+def _animate_pose_and_bake(rig, mesh, spec):
+    scene = bpy.context.scene
+    scene.frame_start = 1
+    scene.frame_end = 10
+    targets = ("mixamorig:LeftForeArm", "mixamorig:LeftLeg") if "Mixamo" in spec["name"] else ("DEF_ForeArm.L", "DEF_ForeLeg.L")
+    for bname in targets:
+        pbone = rig.pose.bones.get(bname)
+        if pbone is None:
+            continue
+        pbone.rotation_mode = "XYZ"
+        pbone.rotation_euler = (0.0, 0.0, 0.0)
+        pbone.keyframe_insert(data_path="rotation_euler", frame=1)
+        pbone.rotation_euler = (1.0, 0.8, 0.8)
+        pbone.keyframe_insert(data_path="rotation_euler", frame=10)
+    scene.frame_set(1)
+    if hasattr(bpy.types, "FLEXFORGE_OT_bake_pose_drivers"):
+        bpy.context.view_layer.objects.active = mesh
+        res = bpy.ops.flexforge.bake_pose_drivers(keep_drivers=True, mute_drivers=True)
+        assert res == {"FINISHED"}, res
+    else:
+        report = bake_pose_drivers(mesh, keep_drivers=True, mute_drivers=True, scene=scene)
+        assert report["keyframes"] > 0, report
+
+
+def _assert_glb_morph_tracks(glb_path):
+    with open(glb_path, "rb") as fh:
+        data = fh.read()
+    assert data[:4] == b"glTF", data[:4]
+    chunk_len, chunk_type = struct.unpack_from("<II", data, 12)
+    assert chunk_type == 0x4E4F534A, chunk_type
+    payload = json.loads(data[20:20 + chunk_len].decode("utf-8"))
+    animations = payload.get("animations", [])
+    assert animations, "Expected at least one glTF animation in %s" % glb_path
+    paths = [
+        ch.get("target", {}).get("path")
+        for anim in animations
+        for ch in anim.get("channels", [])
+    ]
+    assert "weights" in paths, "Expected morph 'weights' animation channel, got %r" % (paths,)
+
+
 def _verify_spec(spec, godot_bin):
     rig, mesh = _build_rig_and_mesh(spec)
     try:
@@ -191,33 +245,49 @@ def _verify_spec(spec, godot_bin):
         assert len(ff_keys) >= 9, ff_keys
         assert all(len(v.groups) <= 4 for v in mesh.data.vertices)
 
+        _animate_pose_and_bake(rig, mesh, spec)
+
         bpy.context.view_layer.objects.active = mesh
         mesh.select_set(True)
         glb_path = str(SCRATCH_DIR / (spec["name"] + ".glb"))
         exp = export_glb(bpy.context, glb_path, max_influences=4)
         assert os.path.isfile(exp["file"]), exp
+        _assert_glb_morph_tracks(glb_path)
 
-        proc = subprocess.run(
-            [godot_bin, "--headless", "--script", GODOT_SCRIPT, "--", glb_path],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        print(proc.stdout.strip())
-        if proc.returncode != 0 or "ENGINE_CHECK_OK | engine=godot |" not in proc.stdout:
-            raise RuntimeError(
-                "Godot check failed (exit %d): %s\n%s" % (proc.returncode, proc.stdout, proc.stderr)
+        if godot_bin is not None:
+            proc = subprocess.run(
+                [godot_bin, "--headless", "--script", GODOT_SCRIPT, "--", glb_path, "--min-anims", "1"],
+                capture_output=True,
+                text=True,
+                check=False,
             )
+            print(proc.stdout.strip())
+            if proc.returncode != 0 or "ENGINE_CHECK_OK | engine=godot |" not in proc.stdout or "anims=0" in proc.stdout:
+                raise RuntimeError(
+                    "Godot check failed (exit %d): %s\n%s" % (proc.returncode, proc.stdout, proc.stderr)
+                )
     finally:
+        bpy.context.scene.frame_start = 1
+        bpy.context.scene.frame_end = 250
+        bpy.context.scene.frame_set(1)
         if bpy.context.mode != "OBJECT":
             bpy.ops.object.mode_set(mode="OBJECT")
         mdata, rdata = mesh.data, rig.data
+        sk_data = getattr(mdata, "shape_keys", None)
+        actions_to_drop = []
+        for anim_owner in (rig, sk_data):
+            ad = getattr(anim_owner, "animation_data", None)
+            if ad is not None and ad.action is not None:
+                actions_to_drop.append(ad.action)
         bpy.data.objects.remove(mesh, do_unlink=True)
         bpy.data.objects.remove(rig, do_unlink=True)
         if mdata.users == 0:
             bpy.data.meshes.remove(mdata)
         if rdata.users == 0:
             bpy.data.armatures.remove(rdata)
+        for act in actions_to_drop:
+            if act.users == 0:
+                bpy.data.actions.remove(act)
 
 
 def main():
@@ -230,6 +300,10 @@ def main():
     finally:
         flexforge.unregister()
         shutil.rmtree(SCRATCH_DIR, ignore_errors=True)
+    if godot_bin is None:
+        print("GODOT_CHECK | NON ESEGUIBILE | reason=Godot binary not found")
+        print("FULLBODY_GLB_MORPH_OK | rigs=2/2 | godot=NON ESEGUIBILE")
+        return 0
     print("FULLBODY_GODOT_E2E_OK | rigs=2/2")
     return 0
 

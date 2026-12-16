@@ -1,6 +1,6 @@
 # FlexForge
 
-**Status: Alpha (`v1.6.2`)** — Early testing release. Pose-driven muscle workflows are under active testing and refinement; behavior may change between builds.
+**Status: Alpha (`v1.7.0`)** — Early testing release. Pose-driven muscle workflows are under active testing and refinement; behavior may change between builds.
 
 ![CI](https://github.com/PieroFra/FlexForge/actions/workflows/ci.yml/badge.svg)
 
@@ -11,7 +11,7 @@ FlexForge is a Blender add-on that builds anatomical muscle systems on existing 
 - **Recommended Blender Version:** **Blender 5.2 LTS** (tested locally & CI) · **Minimum:** **Blender 4.2 LTS** (`blender_manifest.toml`).
 
 1. **Blender Extensions (Recommended):** open `Edit > Preferences > Get Extensions`, search **FlexForge** ([extensions.blender.org/add-ons/flexforge](https://extensions.blender.org/add-ons/flexforge/)), and click **Install**.
-2. **GitHub Release ZIP (Alternative):** download `flexforge-1.6.2.zip` from the [v1.6.2 Release](https://github.com/PieroFra/FlexForge/releases/tag/v1.6.2) and install via `Edit > Preferences > Get Extensions > Install from Disk...` (root-manifest extension package).
+2. **GitHub Release ZIP (Alternative):** download `flexforge-1.7.0.zip` from the [v1.7.0 Release](https://github.com/PieroFra/FlexForge/releases/tag/v1.7.0) and install via `Edit > Preferences > Get Extensions > Install from Disk...` (root-manifest extension package).
 3. Enable **FlexForge** and open **3D Viewport > Sidebar (`N`) > FlexForge**.
 
 ## Demo & 5-Step Workflow (Short Demo)
@@ -51,9 +51,10 @@ Verified on `Xbot.glb` (`67` Mixamo bones, `15,901` verts `Beta_Surface` + `12,4
 - Pose-driven muscle contraction with bulge controls (scale, taper, directional bias).
 - Muscle presets (biceps and more), custom bone picker, preset from active mesh.
 - Weight toolkit: **limit influences** (max 4), **weight transfer** (nearest-vertex with L/R mapping), **cleanup weights**, **mirror weights** (spatial X-axis mirroring), multi-rig bone aliases (`Bip01`, L/R).
-- **Engine budget first**: one button fits a character to the game budget per LOD (influences, shape keys, bones) with a readable report — no competitor does this as a primary feature.
+- **Engine budget first**: one button fits a character to the game budget per LOD (influences, shape keys, bones, VRAM estimate, driver costs) with `REPORT` / `MUTE` / `PRUNE` shape-key policies and a readable report — no competitor does this as a primary feature.
+- **Pose driver bake & engine-safe drivers**: bake pose-driven `flexforge_*` shape keys to exportable morph animation keyframes (`Bake pose drivers`, non-destructive `keep_drivers`/`mute_drivers`), with optional `Engine-safe drivers` (`is_simple_expression=True` linear ramps).
 - Deformation verification, shape-key baking, skin bounce baking, one-click muscle cleanup.
-- glTF (.glb) export with explicit mesh+armature selection and weight budget enforced before export.
+- glTF (.glb) export with explicit mesh+armature selection, `export_morph=True` / `export_animations=True`, and weight budget enforced before export.
 - Interface in English; minimum supported Blender version: 4.2.
 
 ## Running Tests
@@ -66,9 +67,16 @@ blender -b --factory-startup --python tests/test_bootstrap.py
 
 Run every `tests/test_*.py` file; the CI matrix (`.github/workflows/ci.yml`) runs them all on Blender 4.2.3 and 5.2.0, on Ubuntu and Windows, and additionally builds and validates the extension zip.
 
-Install from a build: install `dist/flexforge-1.6.2.zip` in Blender via *Edit > Preferences > Get Extensions > Install from Disk...* (root-manifest extension package).
+Install from a build: install `dist/flexforge-1.7.0.zip` in Blender via *Edit > Preferences > Get Extensions > Install from Disk...* (root-manifest extension package).
 
 ## Changelog
+
+### 1.7.0 (alpha)
+
+- **Pose-driver baking (`flexforge.bake_pose_drivers`)**: samples driven `flexforge_*` shape keys across the frame range into exportable morph keyframes (`keep_drivers` + `mute_drivers` non-destructive defaults).
+- **glTF morph animation export**: `export_glb` requests `export_morph=True` and `export_animations=True` via RNA property filtering (`filter_gltf_kwargs`), verified end-to-end in Godot 4.7.2 (`anims >= 1`).
+- **Shape-key importance budget (`shape_budget.py`)**: ranks `flexforge_*` keys by displacement score and estimates blendshape VRAM (`12 B/delta`), supporting `REPORT`, `MUTE`, and `PRUNE` policies.
+- **Engine-safe simple drivers (`engine_safe`)**: generates call-free linear ramps clamped by F-Curve `LIMITS` modifiers (`is_simple_expression=True`) with `count_driver_costs`.
 
 ### 1.6.2 (alpha)
 

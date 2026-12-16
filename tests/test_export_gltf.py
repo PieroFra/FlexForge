@@ -34,6 +34,7 @@ _install_bpy_stub()
 import bpy  # noqa: E402
 
 from flexforge import export_gltf  # noqa: E402
+from flexforge.export_selezione import filter_gltf_kwargs  # noqa: E402
 
 _calls = []
 
@@ -438,6 +439,42 @@ def test_selection_during_export():
     assert during[helper.name] is True, during
 
 
+def test_export_passes_morph_and_animations():
+    armature = _FakeArmature("Rig", 2)
+    mesh = _FakeMesh(modifiers=[_armature_modifier(armature)])
+    export_gltf.export_glb(_context(mesh), "/tmp/mesh.glb")
+    assert len(_calls) == 1, _calls
+    # Morph targets and animations are requested explicitly, not left to the
+    # exporter defaults: the baked shape keys must reach the .glb.
+    assert _calls[0]["export_morph"] is True, _calls[0]
+    assert _calls[0]["export_animations"] is True, _calls[0]
+
+
+def test_filter_gltf_kwargs_rna():
+    class _Rna:
+        properties = {"filepath", "export_format", "use_selection", "export_skins"}
+
+    class _Exporter:
+        def get_rna_type(self):
+            return _Rna()
+
+    kwargs = {
+        "filepath": "/tmp/mesh.glb",
+        "export_format": "GLB",
+        "use_selection": True,
+        "export_skins": True,
+        "export_morph": True,
+        "export_animations": True,
+    }
+    filtered = filter_gltf_kwargs(_Exporter(), kwargs)
+    assert filtered == {
+        "filepath": "/tmp/mesh.glb",
+        "export_format": "GLB",
+        "use_selection": True,
+        "export_skins": True,
+    }, filtered
+
+
 def _objects(context):
     return list(context.view_layer.objects)
 
@@ -462,6 +499,8 @@ def _main():
         test_exporter_fails,
         test_selection_restored_after_export,
         test_selection_during_export,
+        test_export_passes_morph_and_animations,
+        test_filter_gltf_kwargs_rna,
     ]
 
     passed = 0

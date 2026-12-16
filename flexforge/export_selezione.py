@@ -49,6 +49,27 @@ def restore_selection(context, previous, to_deselect=()):
         pass
 
 
+def filter_gltf_kwargs(exporter, kwargs):
+    """Keep only the export keywords the exporter really declares.
+
+    A Blender operator exposes its parameters through `get_rna_type()`: any
+    keyword missing from that list would fail the call, so it is dropped here
+    instead. Without an introspectable exporter the keywords are returned
+    untouched.
+    """
+    get_rna = getattr(exporter, "get_rna_type", None)
+    if callable(get_rna):
+        try:
+            rna = get_rna()
+            props = getattr(rna, "properties", None)
+            if props is not None:
+                return {key: value for key, value in kwargs.items()
+                        if key in props}
+        except (TypeError, AttributeError, RuntimeError):
+            return dict(kwargs)
+    return dict(kwargs)
+
+
 def select_for_export(context, objects):
     """Select only `objects` and deselect everything else in the view layer."""
     expected = set(id(obj) for obj in objects)

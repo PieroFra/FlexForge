@@ -49,6 +49,16 @@ class FLEXFORGE_OT_apply_full_body(bpy.types.Operator):
         max=8,
     )
     lod: bpy.props.IntProperty(name="LOD", default=1, min=0, max=3)
+    engine_safe: bpy.props.BoolProperty(name="Engine-safe drivers", default=False)
+    shape_policy: bpy.props.EnumProperty(
+        name="Shape policy",
+        items=(
+            ("REPORT", "Report only", ""),
+            ("MUTE", "Mute excess keys", ""),
+            ("PRUNE", "Prune excess keys (keep top-K)", ""),
+        ),
+        default="REPORT",
+    )
 
     def execute(self, context):
         previous_active = context.view_layer.objects.active
@@ -81,6 +91,8 @@ class FLEXFORGE_OT_apply_full_body(bpy.types.Operator):
                 drive_by_pose=self.drive_by_pose,
                 max_influences=self.max_influences,
                 lod=self.lod,
+                engine_safe=self.engine_safe,
+                shape_policy=self.shape_policy,
             )
         except (
             FullBodyError,

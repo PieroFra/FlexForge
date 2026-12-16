@@ -23,6 +23,7 @@ OPERATOR_IDS = [
     "flexforge.bind_muscles",
     "flexforge.bake_shape_keys",
     "flexforge.bake_bounce",
+    "flexforge.bake_pose_drivers",
     "flexforge.clear_muscles",
     "flexforge.weight_transfer",
     "flexforge.cleanup_weights",
@@ -184,6 +185,8 @@ def test_settings_registered_on_scene():
     assert settings.preset == "all_available", settings.preset
     assert settings.mirror_lr is True
     assert settings.segments == 2, settings.segments
+    assert settings.engine_safe is False
+    assert settings.shape_policy == "REPORT", settings.shape_policy
 
 
 def test_panel_draws_custom_bone_fields():

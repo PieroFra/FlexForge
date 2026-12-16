@@ -102,6 +102,8 @@ class FLEXFORGE_PT_main(bpy.types.Panel):
             op_full.directional_bias = settings.directional_bias
             op_full.smooth_iterations = settings.smooth_iterations
             op_full.drive_by_pose = settings.drive_by_pose
+            op_full.engine_safe = settings.engine_safe
+            op_full.shape_policy = settings.shape_policy
         if settings is not None:
             box.prop(settings, "bind_radius")
         op_bind = box.operator(
@@ -115,6 +117,7 @@ class FLEXFORGE_PT_main(bpy.types.Panel):
             box.prop(settings, "directional_bias")
             box.prop(settings, "smooth_iterations")
             box.prop(settings, "drive_by_pose")
+            box.prop(settings, "engine_safe")
         op_bake = box.operator(
             "flexforge.bake_shape_keys", text="Bake shape keys", icon="SHAPEKEY_DATA"
         )
@@ -124,8 +127,12 @@ class FLEXFORGE_PT_main(bpy.types.Panel):
             op_bake.directional_bias = settings.directional_bias
             op_bake.smooth_iterations = settings.smooth_iterations
             op_bake.drive_by_pose = settings.drive_by_pose
+            op_bake.engine_safe = settings.engine_safe
         box.operator(
             "flexforge.bake_bounce", text="Bake skin bounce", icon="PHYSICS"
+        )
+        box.operator(
+            "flexforge.bake_pose_drivers", text="Bake pose drivers", icon="ACTION"
         )
         box.operator("flexforge.clear_muscles", text="Clear muscles", icon="TRASH")
 
@@ -161,7 +168,13 @@ class FLEXFORGE_PT_main(bpy.types.Panel):
         box = layout.box()
         box.label(text="Validation & Export", icon="CHECKMARK")
         box.operator("flexforge.verify", text="Verify deformation", icon="CHECKMARK")
-        box.operator("flexforge.apply_budget", text="Apply engine budget", icon="CONSTRAINT_BONE")
+        if settings is not None:
+            box.prop(settings, "shape_policy")
+        op_budget = box.operator(
+            "flexforge.apply_budget", text="Apply engine budget", icon="CONSTRAINT_BONE"
+        )
+        if settings is not None:
+            op_budget.shape_policy = settings.shape_policy
         box.operator("flexforge.detect_rig", text="Detect rig", icon="ARMATURE_DATA")
         box.operator("flexforge.export_gltf", text="Export glTF", icon="EXPORT")
 

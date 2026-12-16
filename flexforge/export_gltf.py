@@ -11,6 +11,7 @@ import bpy
 
 from .armatura import armature_of_mesh
 from .export_selezione import (
+    filter_gltf_kwargs,
     restore_selection,
     save_selection,
     select_for_export,
@@ -140,16 +141,22 @@ def export_glb(context, path, max_influences=MAX_INFLUENCES_DEFAULT):
         raise ExportError(
             "glTF exporter not available in this Blender build."
         )
+    # Skins, morph targets and animations are requested explicitly: the stock
+    # exporter defaults are not a contract, and any keyword this build does not
+    # declare is dropped instead of failing the export.
+    export_kwargs = filter_gltf_kwargs(exporter, {
+        "filepath": path,
+        "export_format": "GLB",
+        "use_selection": True,
+        "export_skins": True,
+        "export_morph": True,
+        "export_animations": True,
+    })
     previous = save_selection(context)
     try:
         select_for_export(context, to_export)
         try:
-            exporter(
-                filepath=path,
-                export_format="GLB",
-                use_selection=True,
-                export_skins=True,
-            )
+            exporter(**export_kwargs)
         except ExportError:
             raise
         except Exception as error:
