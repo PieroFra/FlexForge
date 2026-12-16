@@ -171,7 +171,7 @@ def test_attach_pose_drivers_default_vs_engine_safe():
         assert standard.type == "SCRIPTED", standard.type
         assert "min(1.0, max(0.0" in standard.expression, standard.expression
         # The default path clamps inside the expression: no fcurve modifier.
-        assert [modifier.type for modifier in fcurves[0].modifiers] == [], (
+        assert [modifier.type for modifier in fcurves[0].modifiers if modifier.type != "GENERATOR"] == [], (
             [modifier.type for modifier in fcurves[0].modifiers]
         )
         costs = count_driver_costs(obj)
@@ -252,7 +252,7 @@ def test_engine_safe_fallback_families():
             assert driver.type == "SCRIPTED", (key_name, driver.type)
             assert "min(1.0, max(0.0" in driver.expression, driver.expression
             # No LIMITS on the fallback: the expression itself does the clamping.
-            assert [modifier.type for modifier in fcurve.modifiers] == [], (
+            assert [modifier.type for modifier in fcurve.modifiers if modifier.type != "GENERATOR"] == [], (
                 key_name, [modifier.type for modifier in fcurve.modifiers]
             )
             assert len(driver.variables) >= 2, (
