@@ -19,6 +19,9 @@ _UI_STRINGS = {
     "Active: %s (ARMATURE, %d bones)": "Attivo: %s (ARMATURA, %d ossa)",
     "Active: %s (MESH, %d groups)": "Attivo: %s (MESH, %d gruppi)",
     "Active: %s (%s)": "Attivo: %s (%s)",
+    "Rig: select armature": "Rig: seleziona un'armatura",
+    "Rig: %s | %d/%d presets": "Rig: %s | %d/%d preset",
+    "Rig: %s | %d/%d (missing: %s)": "Rig: %s | %d/%d (mancanti: %s)",
 }
 
 # Operator buttons: used both as layout text ("*") and as operator label.

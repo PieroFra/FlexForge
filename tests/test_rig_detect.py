@@ -25,9 +25,9 @@ def _install_bpy_stub():
     return install_bpy_stub(props_default=True, con_ops=True)
 
 
-_install_bpy_stub()
+_STUBBED = _install_bpy_stub()
 
-from flexforge import rig_detect  # noqa: E402
+from flexforge import i18n, rig_detect  # noqa: E402
 
 
 def test_detect_standard():
@@ -209,6 +209,144 @@ def test_arp_leg_aliases_no_collision():
     assert quadriceps["insertion"] == "DEF_ForeLeg.L", quadriceps
 
 
+def test_missing_presets_mapping():
+    empty = rig_detect.detect_rig([])
+    assert set(empty["missing_presets"].keys()) == set(rig_detect._PRESET_BONES.keys()), empty
+    assert empty["missing_presets"]["biceps"] == ["upper_arm.L", "forearm.L"], empty
+
+    full = rig_detect.detect_rig(_MIXAMO_NAMES, _MIXAMO_PARENTS)
+    assert full["missing_presets"] == {}, full
+
+    partial = rig_detect.detect_rig(["upper_arm.L", "forearm.L"])
+    assert "biceps" not in partial["missing_presets"], partial
+    assert "triceps" not in partial["missing_presets"], partial
+    assert partial["missing_presets"]["deltoid"] == ["shoulder.L"], partial
+    assert partial["missing_presets"]["quadriceps"] == ["thigh.L", "shin.L"], partial
+
+    bad_chain = dict(_MIXAMO_PARENTS)
+    bad_chain["mixamorig:LeftForeArm"] = "mixamorig:LeftLeg"
+    bad = rig_detect.detect_rig(_MIXAMO_NAMES, bad_chain)
+    assert bad["missing_presets"]["biceps"] == ["forearm.L"], bad
+    assert bad["missing_presets"]["triceps"] == ["forearm.L"], bad
+    assert "deltoid" not in bad["missing_presets"], bad
+
+
+def test_rig_coverage_summary_and_i18n():
+    from types import SimpleNamespace
+
+    assert rig_detect.rig_coverage_summary(None) == "Rig: select armature"
+    assert rig_detect.rig_coverage_summary(SimpleNamespace(type="MESH")) == "Rig: select armature"
+
+    full_bones = [
+        SimpleNamespace(name=name, parent=SimpleNamespace(name=parent) if parent else None)
+        for name, parent in _MIXAMO_PARENTS.items()
+    ]
+    full_arm = SimpleNamespace(type="ARMATURE", data=SimpleNamespace(bones=full_bones))
+    full_summary = rig_detect.rig_coverage_summary(full_arm)
+    assert full_summary == "Rig: mixamo | 9/9 presets", full_summary
+    assert len(full_summary) <= 55, full_summary
+
+    one_missing_bones = [b for b in full_bones if b.name != "mixamorig:LeftFoot"]
+    one_missing_arm = SimpleNamespace(type="ARMATURE", data=SimpleNamespace(bones=one_missing_bones))
+    one_missing_summary = rig_detect.rig_coverage_summary(one_missing_arm)
+    assert one_missing_summary == "Rig: mixamo | 8/9 (missing: calf)", one_missing_summary
+    assert len(one_missing_summary) <= 55, one_missing_summary
+
+    partial_bones = [SimpleNamespace(name=n, parent=None) for n in ("upper_arm.L", "forearm.L")]
+    partial_arm = SimpleNamespace(type="ARMATURE", data=SimpleNamespace(bones=partial_bones))
+    partial_summary = rig_detect.rig_coverage_summary(partial_arm)
+    assert partial_summary.startswith("Rig: standard | 2/9 (missing: "), partial_summary
+    assert "+5" in partial_summary, partial_summary
+    assert len(partial_summary) <= 55, partial_summary
+
+    if _STUBBED:
+        return
+    import bpy
+
+    view = bpy.context.preferences.view
+    previous = view.language
+    view.language = "it_IT"
+    try:
+        i18n.register_translations()
+        assert rig_detect.rig_coverage_summary(None) == "Rig: seleziona un'armatura"
+        assert rig_detect.rig_coverage_summary(full_arm) == "Rig: mixamo | 9/9 preset"
+        assert rig_detect.rig_coverage_summary(one_missing_arm) == "Rig: mixamo | 8/9 (mancanti: calf)"
+    finally:
+        view.language = previous
+        i18n.unregister_translations()
+
+
+def test_detect_rig_operator_accepts_rigged_mesh():
+    if _STUBBED:
+        return
+    import bpy
+    import flexforge
+
+    was_registered = hasattr(bpy.types, "FLEXFORGE_PT_main")
+    if not was_registered:
+        flexforge.register()
+
+    rig_data = bpy.data.armatures.new("FFDetectRig")
+    rig = bpy.data.objects.new("FFDetectRig", rig_data)
+    mesh_data = bpy.data.meshes.new("FFDetectMesh")
+    mesh = bpy.data.objects.new("FFDetectMesh", mesh_data)
+    unrigged_data = bpy.data.meshes.new("FFUnriggedMesh")
+    unrigged = bpy.data.objects.new("FFUnriggedMesh", unrigged_data)
+    collection = bpy.context.scene.collection
+    collection.objects.link(rig)
+    collection.objects.link(mesh)
+    collection.objects.link(unrigged)
+    try:
+        for obj in bpy.context.view_layer.objects:
+            obj.select_set(False)
+        bpy.context.view_layer.objects.active = rig
+        rig.select_set(True)
+        if bpy.context.mode != "OBJECT":
+            bpy.ops.object.mode_set(mode="OBJECT")
+        bpy.ops.object.mode_set(mode="EDIT")
+        created_bones = {}
+        for name in _MIXAMO_NAMES:
+            bone = rig_data.edit_bones.new(name)
+            bone.head = (0.0, 0.0, 0.0)
+            bone.tail = (0.0, 0.0, 1.0)
+            created_bones[name] = bone
+        for name, parent_name in _MIXAMO_PARENTS.items():
+            if parent_name:
+                created_bones[name].parent = created_bones[parent_name]
+        bpy.ops.object.mode_set(mode="OBJECT")
+
+        # 1. Active MESH with Armature modifier
+        mod = mesh.modifiers.new(name="Armature", type="ARMATURE")
+        mod.object = rig
+        bpy.context.view_layer.objects.active = mesh
+        assert bpy.ops.flexforge.detect_rig() == {"FINISHED"}
+
+        # 2. Active MESH parented to armature (without modifier)
+        mesh.modifiers.remove(mod)
+        mesh.parent = rig
+        bpy.context.view_layer.objects.active = mesh
+        assert bpy.ops.flexforge.detect_rig() == {"FINISHED"}
+
+        # 3. Unrigged MESH still rejected cleanly
+        bpy.context.view_layer.objects.active = unrigged
+        try:
+            res = bpy.ops.flexforge.detect_rig()
+            assert res == {"CANCELLED"}, res
+        except RuntimeError as error:
+            assert "An active armature is required" in str(error), str(error)
+    finally:
+        if bpy.context.mode != "OBJECT":
+            bpy.ops.object.mode_set(mode="OBJECT")
+        bpy.data.objects.remove(unrigged, do_unlink=True)
+        bpy.data.objects.remove(mesh, do_unlink=True)
+        bpy.data.objects.remove(rig, do_unlink=True)
+        bpy.data.meshes.remove(unrigged_data)
+        bpy.data.meshes.remove(mesh_data)
+        bpy.data.armatures.remove(rig_data)
+        if not was_registered:
+            flexforge.unregister()
+
+
 def _main():
     tests = [
         test_detect_topology_ok,
@@ -222,6 +360,9 @@ def _main():
         test_detect_partial,
         test_resolved_bones_for_preset,
         test_invalid_preset_error,
+        test_missing_presets_mapping,
+        test_rig_coverage_summary_and_i18n,
+        test_detect_rig_operator_accepts_rigged_mesh,
     ]
     passed = failed = 0
     for case in tests:

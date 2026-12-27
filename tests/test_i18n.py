@@ -27,10 +27,13 @@ _install_stub()
 
 from flexforge import i18n  # noqa: E402
 
-# Strings built inside ui.py functions, not passed through text="".
+# Strings built inside ui.py / rig_detect.py functions, not passed through text="".
 _UI_SUMMARY_STRINGS = (
     "Muscles: select a mesh",
     "Muscles: %d groups | %d baked keys",
+    "Rig: select armature",
+    "Rig: %s | %d/%d presets",
+    "Rig: %s | %d/%d (missing: %s)",
 )
 
 
@@ -81,6 +84,15 @@ def test_register_and_unregister_translations_in_blender():
             bpy.app.translations.pgettext_iface("Max influences")
             == entries[("*", "Max influences")]
         )
+        for template in (
+            "Rig: select armature",
+            "Rig: %s | %d/%d presets",
+            "Rig: %s | %d/%d (missing: %s)",
+        ):
+            assert (
+                bpy.app.translations.pgettext_iface(template)
+                == entries[("*", template)]
+            ), template
         i18n.unregister_translations()
         i18n.unregister_translations()
         assert bpy.app.translations.pgettext_iface("Muscle Workflow") == "Muscle Workflow"

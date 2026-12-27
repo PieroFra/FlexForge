@@ -4,6 +4,7 @@
 
 import bpy
 
+from . import rig_detect
 from .armatura import armature_of_mesh
 from .muscle_bounce import find_flexforge_keys
 from .muscle_drivers import scale_prop_name
@@ -62,6 +63,7 @@ class FLEXFORGE_PT_main(bpy.types.Panel):
         header = layout.box()
         header.label(text=context_summary(context), icon="OBJECT_DATA")
         header.label(text=muscle_status_summary(obj), icon="BONE_DATA")
+        header.label(text=rig_detect.rig_coverage_summary(armature), icon="ARMATURE_DATA")
 
         box = layout.box()
         box.label(text="Muscle Workflow", icon="ARMATURE_DATA")

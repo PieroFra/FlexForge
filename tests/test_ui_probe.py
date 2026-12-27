@@ -93,6 +93,9 @@ def test_panel_draws_all_buttons():
     ui.FLEXFORGE_PT_main.draw(panel, None)
     operators = [value for kind, value in drawn if kind == "operator"]
     assert operators == OPERATOR_IDS, operators
+    labels = [value for kind, value in drawn if kind == "label"]
+    rig_labels = [text for text in labels if text.startswith("Rig: ")]
+    assert rig_labels == ["Rig: select armature"], rig_labels
 
 
 def test_context_summary():
@@ -265,6 +268,83 @@ def test_panel_draws_custom_bone_fields():
         bpy.data.armatures.remove(rig_data)
 
 
+def test_panel_draws_rig_coverage_for_armature_and_mesh():
+    _register()
+
+    def _capture_draw(context):
+        drawn = []
+
+        class _FakeLayout:
+            def box(self):
+                return self
+
+            def row(self):
+                return self
+
+            def separator(self):
+                pass
+
+            def label(self, text, icon="NONE"):
+                drawn.append(("label", text))
+
+            def operator(self, operator_id, text, icon="NONE"):
+                drawn.append(("operator", operator_id))
+                return SimpleNamespace()
+
+            def prop(self, data, attr, text=None, **kwargs):
+                drawn.append(("prop", attr))
+
+            def prop_search(self, data, attr, search_data, search_prop, text=None, **kwargs):
+                drawn.append(("prop_search", attr))
+
+        panel = SimpleNamespace(layout=_FakeLayout())
+        ui.FLEXFORGE_PT_main.draw(panel, context)
+        return drawn
+
+    rig_data = bpy.data.armatures.new("FFProbeCovRig")
+    rig = bpy.data.objects.new("FFProbeCovRig", rig_data)
+    mesh_data = bpy.data.meshes.new("FFProbeCovMesh")
+    mesh = bpy.data.objects.new("FFProbeCovMesh", mesh_data)
+    bpy.context.scene.collection.objects.link(rig)
+    bpy.context.scene.collection.objects.link(mesh)
+    try:
+        for other in bpy.context.view_layer.objects:
+            other.select_set(False)
+        bpy.context.view_layer.objects.active = rig
+        rig.select_set(True)
+        if bpy.context.mode != "OBJECT":
+            bpy.ops.object.mode_set(mode="OBJECT")
+        bpy.ops.object.mode_set(mode="EDIT")
+        for bone_name in ("upper_arm.L", "forearm.L"):
+            bone = rig_data.edit_bones.new(bone_name)
+            bone.head = (0.0, 0.0, 0.0)
+            bone.tail = (0.0, 0.0, 1.0)
+        bpy.ops.object.mode_set(mode="OBJECT")
+
+        mod = mesh.modifiers.new(name="Armature", type="ARMATURE")
+        mod.object = rig
+
+        for active_obj in (rig, mesh):
+            ctx = SimpleNamespace(active_object=active_obj, scene=bpy.context.scene)
+            drawn = _capture_draw(ctx)
+            operators = [v for k, v in drawn if k == "operator"]
+            assert operators == OPERATOR_IDS, operators
+            labels = [v for k, v in drawn if k == "label"]
+            for prefix in ("Active: ", "Muscles: ", "Rig: "):
+                matches = [t for t in labels if t.startswith(prefix)]
+                assert len(matches) == 1, (prefix, matches)
+            rig_text = [t for t in labels if t.startswith("Rig: ")][0]
+            assert rig_text.startswith("Rig: standard | 2/9 (missing: "), rig_text
+            assert len(rig_text) <= 55, rig_text
+    finally:
+        if bpy.context.mode != "OBJECT":
+            bpy.ops.object.mode_set(mode="OBJECT")
+        bpy.data.objects.remove(mesh, do_unlink=True)
+        bpy.data.objects.remove(rig, do_unlink=True)
+        bpy.data.meshes.remove(mesh_data)
+        bpy.data.armatures.remove(rig_data)
+
+
 def _main():
     tests = [
         test_panel_registered,
@@ -274,6 +354,7 @@ def _main():
         test_muscle_status_summary,
         test_settings_registered_on_scene,
         test_panel_draws_custom_bone_fields,
+        test_panel_draws_rig_coverage_for_armature_and_mesh,
     ]
     passed = failed = 0
     for case in tests:

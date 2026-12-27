@@ -78,6 +78,10 @@ def detect_rig(bone_names, parents=None):
             "topology_ok": None,
             "topology_checked": 0,
             "topology_bad": [],
+            "missing_presets": {
+                preset_id: list(dict.fromkeys(pair))
+                for preset_id, pair in _PRESET_BONES.items()
+            },
         }
 
     def present(canonical):
@@ -129,11 +133,16 @@ def detect_rig(bone_names, parents=None):
             topology_ok = None
 
     presets = []
+    missing_presets = {}
     for preset_id, (origin, insertion) in _PRESET_BONES.items():
-        if origin in topology_bad or insertion in topology_bad:
-            continue
-        if present(origin) and present(insertion):
+        reasons = []
+        for canonical in (origin, insertion):
+            if (not present(canonical) or canonical in topology_bad) and canonical not in reasons:
+                reasons.append(canonical)
+        if not reasons:
             presets.append(preset_id)
+        else:
+            missing_presets[preset_id] = reasons
 
     # Rig type from the alias families that actually resolved on this rig.
     def any_resolves(aliases):
@@ -173,7 +182,47 @@ def detect_rig(bone_names, parents=None):
         "topology_ok": topology_ok,
         "topology_checked": topology_checked,
         "topology_bad": topology_bad,
+        "missing_presets": missing_presets,
     }
+
+
+def _iface_text(msgid):
+    """Translate a UI template string when Blender's translation API is present."""
+    translations = getattr(getattr(bpy, "app", None), "translations", None)
+    pgettext = getattr(translations, "pgettext_iface", None)
+    return pgettext(msgid) if callable(pgettext) else msgid
+
+
+def rig_coverage_summary(armature):
+    """Compact 1-line rig convention and preset coverage summary for the panel."""
+    if armature is None or getattr(armature, "type", None) != "ARMATURE":
+        return _iface_text("Rig: select armature")
+    bones = getattr(getattr(armature, "data", None), "bones", ()) or ()
+    bone_names = [str(getattr(bone, "name", bone)) for bone in bones]
+    parents = (
+        {
+            str(getattr(bone, "name", bone)): (
+                bone.parent.name if getattr(bone, "parent", None) else ""
+            )
+            for bone in bones
+        }
+        if bones
+        else None
+    )
+    report = detect_rig(bone_names, parents)
+    total = len(_PRESET_BONES)
+    preset_ids = report["preset_ids"]
+    rig_type = report["rig_type"]
+    if len(preset_ids) == total:
+        return _iface_text("Rig: %s | %d/%d presets") % (rig_type, len(preset_ids), total)
+    missing_names = list(report["missing_presets"].keys())
+    if len(missing_names) <= 2:
+        missing_text = ", ".join(missing_names)
+    else:
+        missing_text = "%s +%d" % (", ".join(missing_names[:2]), len(missing_names) - 2)
+    return _iface_text("Rig: %s | %d/%d (missing: %s)") % (
+        rig_type, len(preset_ids), total, missing_text
+    )
 
 
 def resolved_bones_for_preset(preset_id, bone_names, mirror_lr=True):
@@ -281,8 +330,13 @@ class FLEXFORGE_OT_detect_rig(bpy.types.Operator):
     bl_options = {"REGISTER"}
 
     def execute(self, context):
-        rig = context.view_layer.objects.active
-        if rig is None or rig.type != "ARMATURE":
+        active = context.view_layer.objects.active
+        rig = active
+        if active is not None and getattr(active, "type", None) == "MESH":
+            from .armatura import armature_of_mesh
+
+            rig = armature_of_mesh(active)
+        if rig is None or getattr(rig, "type", None) != "ARMATURE":
             self.report({"ERROR"}, "An active armature is required: select the rig and try again.")
             return {"CANCELLED"}
         bone_names = [bone.name for bone in getattr(getattr(rig, "data", None), "bones", ())]
