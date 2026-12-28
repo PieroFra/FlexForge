@@ -1,6 +1,6 @@
 # FlexForge
 
-**Status: Alpha (`v1.7.0`)** — Early testing release. Pose-driven muscle workflows are under active testing and refinement; behavior may change between builds.
+**Status: `v1.7.0`** — Early testing release. Pose-driven muscle workflows are under active testing and refinement; behavior may change between builds.
 
 ![CI](https://github.com/PieroFra/FlexForge/actions/workflows/ci.yml/badge.svg)
 
@@ -40,7 +40,7 @@ Verified on `Xbot.glb` (`67` Mixamo bones, `15,901` verts `Beta_Surface` + `12,4
 | **GitHub Release** | [`v1.7.0`](https://github.com/PieroFra/FlexForge/releases/tag/v1.7.0) (`flexforge-1.7.0.zip`, 100% free GPL-3.0-or-later) |
 | **Local Validated** | `v1.7.0` (CI green on Blender `4.2` & `5.2`) — pose-driver animation bake, shape-key VRAM budget, engine-safe drivers, Godot `4.7.2` morph export |
 
-## Current Limitations (Alpha)
+## Current Limitations
 
 - **Bounce is baked to the timeline**, not live: secondary motion only appears after baking, not while dragging a pose in real time.
 - **Linked meshes** (library overrides / linked data) require *Make Local* before baking shape keys.
